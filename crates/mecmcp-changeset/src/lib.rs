@@ -47,7 +47,10 @@ pub use records::{
     require_operation_fingerprint, require_operation_policy, validate_change_set_actions,
     validate_targets,
 };
-pub use recovery::{RecoveryDisposition, ResolvedOperationOutput, resolve_persisted_operation};
+pub use recovery::{
+    RecoveryDisposition, ResolvedOperationOutput, resolve_persisted_operation,
+    resolve_persisted_operation_with_key,
+};
 pub use transaction::{
     Atomicity, CommitOptions, CommitOutcome, DeviceTransaction, RollbackOutcome, RollbackRef,
     UnlockOutcome,

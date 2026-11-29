@@ -343,3 +343,92 @@ async fn a_tampered_approver_is_rejected_even_with_the_correct_key() {
             .contains("approval digest mismatch")
     );
 }
+
+/// mecmcp#644: offline resolution must open a state file holding keyed
+/// approvals when given the key, refuse it without, and leave a file the
+/// keyed server can still load.
+#[tokio::test]
+async fn offline_resolution_needs_the_key_for_keyed_approvals() {
+    use mecmcp_changeset::{
+        lifecycle::LifecycleState,
+        records::OperationRecord,
+        recovery::{
+            RecoveryDisposition, resolve_persisted_operation, resolve_persisted_operation_with_key,
+        },
+    };
+
+    let key: Arc<[u8]> = Arc::from(random_key().as_slice());
+    let (_dir, state_path, coordinator) = setup_keyed_coordinator(Arc::clone(&key)).await;
+    let approved = create_and_approve(&coordinator).await;
+    drop(coordinator);
+
+    let operation_id = "b000000000000000000000000000000000000000000000000000000000000644";
+    let mut state =
+        read_state_with_key(&state_path, limits().max_state_bytes, Some(&key)).expect("read");
+    state.operations.insert(
+        operation_id.to_string(),
+        OperationRecord {
+            id: operation_id.to_string(),
+            owner: "alice".to_string(),
+            device: "device-a".to_string(),
+            endpoint: "https://device.example.com".to_string(),
+            action: serde_json::json!({"action": "set"}),
+            xpath: None,
+            actions: vec![serde_json::json!({"action": "set"})],
+            change_set_id: None,
+            current: test_fingerprint(),
+            state: LifecycleState::Indeterminate,
+            job_id: None,
+            details: None,
+            config_lock_held: true,
+            policy_signature: test_fingerprint(),
+            attribution: None,
+            rollback_deadline_unix: None,
+            config_authority: None,
+        },
+    );
+    write_state_for_test(&state_path, &state, limits().max_state_bytes).expect("write");
+
+    let confirmation = format!("RESOLVED {operation_id} AS COMMITTED");
+    let resolve = |approval_digest_key: Option<&[u8]>| {
+        resolve_persisted_operation_with_key(
+            &state_path,
+            operation_id,
+            RecoveryDisposition::Committed,
+            &confirmation,
+            limits(),
+            approval_digest_key,
+        )
+    };
+
+    assert!(
+        resolve_persisted_operation(
+            &state_path,
+            operation_id,
+            RecoveryDisposition::Committed,
+            &confirmation,
+            limits(),
+        )
+        .is_err(),
+        "the unkeyed entry point cannot verify a keyed approval"
+    );
+    assert!(
+        resolve(Some(&random_key())).is_err(),
+        "a wrong key is refused"
+    );
+
+    let output = resolve(Some(&key)).expect("resolve with the correct key");
+    assert_eq!(output.state, "committed");
+
+    let reloaded = read_state_with_key(&state_path, limits().max_state_bytes, Some(&key))
+        .expect("the keyed server can still load the repaired file");
+    assert_eq!(
+        reloaded.operations[operation_id].state,
+        LifecycleState::Committed
+    );
+    assert!(
+        reloaded.change_sets[&approved.change_set_id]
+            .approval
+            .is_some()
+    );
+}
