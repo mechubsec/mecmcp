@@ -3,7 +3,7 @@
 use crate::{
     coordinator::CoordinatorError,
     lifecycle::LifecycleState,
-    persistence::{read_state, write_state},
+    persistence::{read_state_with_key, write_state},
     state_lock::StateFileLock,
     types::OperationLimits,
 };
@@ -114,6 +114,36 @@ pub fn resolve_persisted_operation(
     confirmation: &str,
     limits: OperationLimits,
 ) -> Result<ResolvedOperationOutput, CoordinatorError> {
+    resolve_persisted_operation_with_key(
+        path,
+        operation_id,
+        disposition,
+        confirmation,
+        limits,
+        None,
+    )
+}
+
+/// [`resolve_persisted_operation`] for a deployment that persists keyed (v7)
+/// approval digests.
+///
+/// Pass the same `approval_digest_key` the server loads from
+/// `--approval-digest-key-file`. Without it, a state file holding a keyed
+/// approval is refused before the operation is looked up, because a keyed
+/// digest cannot be verified without its key (mecmcp#644).
+///
+/// # Errors
+///
+/// As [`resolve_persisted_operation`], and when `approval_digest_key` is absent
+/// or wrong for a keyed approval in the file.
+pub fn resolve_persisted_operation_with_key(
+    path: &Path,
+    operation_id: &str,
+    disposition: RecoveryDisposition,
+    confirmation: &str,
+    limits: OperationLimits,
+    approval_digest_key: Option<&[u8]>,
+) -> Result<ResolvedOperationOutput, CoordinatorError> {
     // Path must be absolute
     if !path.is_absolute() {
         return Err(CoordinatorError::new(
@@ -187,7 +217,7 @@ pub fn resolve_persisted_operation(
     // deployment that raised `max_state_bytes` would otherwise have a running
     // server that reads its state file happily and a repair tool that refuses
     // to open the very file it exists to fix.
-    let mut state = read_state(path, limits.max_state_bytes)?;
+    let mut state = read_state_with_key(path, limits.max_state_bytes, approval_digest_key)?;
 
     // Find the operation
     let record = state
