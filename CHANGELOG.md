@@ -27,6 +27,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 >
 > Entries from 0.21.0 onward should be written by hand at release time.
 
+## [0.36.0] - 2026-11-29
+
+### Security
+
+- **deps**: curve25519-dalek 5.1.0 for RUSTSEC-2026-0620 (wrong results from
+  scalar multiplication in the AVX-512 backend, published 2026-11-29) (#646).
+  Lockfile only, in both `Cargo.lock` and `fuzz/Cargo.lock`. The default
+  backends are not affected, but every PR failed cargo-audit until it landed.
+
+### Added
+
+- **mecmcp-runtime**: the shared offline `state resolve` subcommand, behind a
+  new non-default `state-cmd` feature (#647). It takes `--state-file`,
+  `--operation-id`, `--disposition committed|discarded`, the exact
+  `--confirmation`, and an optional `--approval-digest-key-file`.
+  `state_cmd::run(action, limits)` returns the resolved record for the caller
+  to print. It is opt-in because consumers dispatch with
+  `if let Some(Command::Token { .. })`. Without the feature, a consumer that
+  never handles `State` would parse `state resolve` and then start the server.
+  With the feature off, `state` is still an unknown subcommand.
+- **mecmcp-changeset**: `resolve_persisted_operation_with_key` (#645).
+
+### Fixed
+
+- **mecmcp-changeset**: offline resolution can now open a state file that
+  holds keyed (v7) approvals (#644, #645). `resolve_persisted_operation` read
+  the file without the approval-digest key, so a deployment started with
+  `--approval-digest-key-file` had its state file refused before the operation
+  was even found. That deployment had no way out of an `Indeterminate`
+  operation except editing the state file by hand. The unkeyed function is
+  unchanged and now delegates with no key.
+
+### Changed
+
+- **deps**: rmcp 3.11.0, russh 0.65.4, clap 4.6.9, globset 0.4.22, uuid
+  1.29.3, zeroize 1.9.2, anyhow 1.0.105 (#642). sse-stream stays on 0.2
+  because rmcp's `StreamableHttpClient` trait is still typed on it (#643
+  closed with a dependabot ignore for the 0.3 major).
+
 ## [0.35.0] - 2026-11-26
 
 ### Security
