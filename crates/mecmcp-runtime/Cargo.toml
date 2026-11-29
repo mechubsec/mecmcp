@@ -15,6 +15,11 @@ authors.workspace    = true
 # default; it only exists for other crates' dev-dependencies and integration
 # tests.
 test-util = []
+# Adds `Command::State` (`state resolve`) and `state_cmd`, which pull in
+# `mecmcp-changeset`. Off by default so a consumer that does not dispatch
+# `Command::State` cannot parse `state resolve` and then start the server
+# instead of refusing; a consumer opts in only when it handles the variant.
+state-cmd = ["dep:mecmcp-changeset"]
 
 [dependencies]
 anyhow      = "1"
@@ -23,6 +28,7 @@ getrandom   = { workspace = true }
 http        = "1"
 mecmcp-audit = { version = "0.35.0", path = "../mecmcp-audit" }
 mecmcp-auth = { version = "0.35.0", path = "../mecmcp-auth" }
+mecmcp-changeset = { version = "0.35.0", path = "../mecmcp-changeset", optional = true }
 mecmcp-secret = { version = "0.35.0", path = "../mecmcp-secret" }
 rustix      = { workspace = true, features = ["process", "fs"] }
 thiserror   = { workspace = true }
@@ -42,6 +48,12 @@ tokio    = { version = "1", features = ["macros", "rt", "time"] }
 # `token set-scopes`/`set-provenance` audit events. It must NOT be enabled by
 # default — the library dependency above stays plain.
 mecmcp-audit = { version = "0.35.0", path = "../mecmcp-audit", features = ["test-util"] }
+
+# Test-only, for the `state-cmd` tests: `test-util` exposes
+# `write_state_for_test`, and the rest build a keyed state file.
+mecmcp-changeset = { version = "0.35.0", path = "../mecmcp-changeset", features = ["test-util"] }
+getrandom  = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

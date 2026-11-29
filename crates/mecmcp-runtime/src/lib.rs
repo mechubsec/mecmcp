@@ -10,4 +10,6 @@ pub mod cli;
 pub mod cli_validate;
 pub mod shutdown;
 pub mod signals;
+#[cfg(feature = "state-cmd")]
+pub mod state_cmd;
 pub mod token_cmd;

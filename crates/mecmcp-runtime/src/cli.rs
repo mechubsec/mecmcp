@@ -1302,6 +1302,54 @@ pub enum Command {
         #[command(subcommand)]
         action: TokenAction,
     },
+    /// Offline recovery of the persisted change-set state file.
+    ///
+    /// Gated behind `state-cmd` on purpose: a consumer dispatches with
+    /// `if let Some(Command::Token { .. })`, so an unconditional variant
+    /// would make `server state resolve ...` parse in a server that does not
+    /// handle it, and the server would start instead of refusing. With the
+    /// feature off, `state` stays an unknown subcommand (a clap error).
+    #[cfg(feature = "state-cmd")]
+    State {
+        /// State recovery action.
+        #[command(subcommand)]
+        action: StateAction,
+    },
+}
+
+/// Offline persistent-state recovery action.
+#[cfg(feature = "state-cmd")]
+#[derive(Debug, Subcommand)]
+pub enum StateAction {
+    /// Mark an indeterminate operation terminal after manual reconciliation.
+    Resolve {
+        /// Absolute private change-set state path.
+        #[arg(long)]
+        state_file: PathBuf,
+        /// Exact persisted operation identifier.
+        #[arg(long)]
+        operation_id: String,
+        /// Externally verified terminal outcome.
+        #[arg(long, value_enum)]
+        disposition: StateDisposition,
+        /// Exact `RESOLVED <id> AS COMMITTED|DISCARDED` confirmation.
+        #[arg(long)]
+        confirmation: String,
+        /// HMAC key file for the approval digest, required when the state
+        /// file holds keyed approvals (same file as the server's flag).
+        #[arg(long)]
+        approval_digest_key_file: Option<PathBuf>,
+    },
+}
+
+/// Externally verified terminal outcome of an indeterminate operation.
+#[cfg(feature = "state-cmd")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum StateDisposition {
+    /// Device evidence proves the operation committed.
+    Committed,
+    /// Device evidence proves the candidate changes were discarded.
+    Discarded,
 }
 
 /// Token-store action.
@@ -1516,6 +1564,18 @@ mod tests {
             "*",
         ]);
         assert!(matches!(cli.command, Some(Command::Token { .. })));
+    }
+
+    /// `state` must stay unknown without the feature, or a consumer that does
+    /// not handle `Command::State` would start its server on `state resolve`.
+    #[cfg(not(feature = "state-cmd"))]
+    #[test]
+    fn state_subcommand_is_unknown_without_the_feature() {
+        let result = Cli::try_parse_from(["test-server", "state", "resolve"]);
+        assert_eq!(
+            result.unwrap_err().kind(),
+            clap::error::ErrorKind::InvalidSubcommand
+        );
     }
 
     #[test]
