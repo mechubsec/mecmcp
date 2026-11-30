@@ -29,6 +29,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-11-30
+
+### Fixed
+
+- **mecmcp-redact**: `junos::redact_text` keeps two more ordinary Junos phrases
+  that 0.37.0 still masked: the `Session State: Valid|Invalid|Pending` tail of
+  a `show security flow session` row (it came back as `Session [REDACTED]`)
+  and `show version`'s `JUNOS Key Management Daemon [<release>]` (it came back
+  as `JUNOS Key [REDACTED]`). Any other word after `Session State:` or after
+  `Key Management Daemon` still masks the line.
+
 ## [0.37.0] - 2026-11-30
 
 ### Fixed
