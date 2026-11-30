@@ -298,6 +298,47 @@ fn is_flow_session_id_row(after: &str) -> bool {
             .is_none_or(|c| c.is_whitespace() || c == ',')
 }
 
+/// `State: <state>` after `Session`, as printed by `show security flow
+/// session`; only these states, then the end of the line or a `,`.
+fn is_flow_session_state_row(after: &str) -> bool {
+    let trimmed = after.trim_start();
+    let Some(rest) = trimmed
+        .get(..6)
+        .filter(|label| label.eq_ignore_ascii_case("state:"))
+        .and_then(|_| trimmed.get(6..))
+    else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let end = rest.find(|c: char| !is_token_char(c)).unwrap_or(rest.len());
+    let (state, tail) = rest.split_at(end);
+    ["valid", "invalid", "pending"].contains(&state.to_ascii_lowercase().as_str())
+        && (tail.trim().is_empty() || tail.starts_with(','))
+}
+
+/// `Management Daemon` after `Key`, then nothing or a `[<release>]`, as in
+/// the `show version` line `JUNOS Key Management Daemon [26.2R1.9]`.
+fn is_key_management_daemon(after: &str) -> bool {
+    let mut words = after.split_whitespace();
+    let named = words
+        .next()
+        .is_some_and(|w| w.eq_ignore_ascii_case("management"))
+        && words
+            .next()
+            .is_some_and(|w| w.eq_ignore_ascii_case("daemon"));
+    let release = words.next();
+    named
+        && words.next().is_none()
+        && release.is_none_or(|r| {
+            r.strip_prefix('[')
+                .and_then(|r| r.strip_suffix(']'))
+                .is_some_and(|r| {
+                    r.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+                })
+        })
+}
+
 /// Append `line` to `out`, replacing each shielded keyword token by a marker.
 fn shield_keywords(line: &str, prefix: &str, kept: &mut Vec<String>, out: &mut String) {
     let upper = line.to_ascii_lowercase();
@@ -331,7 +372,9 @@ fn shield_keywords(line: &str, prefix: &str, kept: &mut Vec<String>, out: &mut S
                     || (has_rt_flow_tag
                         && matches!(next_word.as_str(), "created" | "closed" | "denied"))
                     || is_flow_session_id_row(after)
+                    || is_flow_session_state_row(after)
             }
+            "key" => is_key_management_daemon(after),
             tag if RT_FLOW_TAGS.contains(&tag) => after.starts_with(':'),
             _ => false,
         } || (
