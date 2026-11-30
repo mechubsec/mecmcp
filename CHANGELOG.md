@@ -29,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.2] - 2026-11-30
+
+### Fixed
+
+- **mecmcp-redact**: the 0.37.1 `JUNOS Key Management Daemon [<release>]`
+  exemption now accepts `_` in the release, as real builds print it
+  (`[20260619.173755_builder_junos_262_r1]`); 0.37.1 still masked that line.
+
 ## [0.37.1] - 2026-11-30
 
 ### Fixed
