@@ -17,6 +17,9 @@ Authentication, attribution, audit, transport hardening, policy, inventory,
 change control — everything that is *not* NETCONF or XML-API — lives here once
 and is consumed by every vendor server.
 
+> [!WARNING]
+> **An audit trail is evidence, not compliance.** mecmcp's audit events, hash-chained forwarding, approvals and change control produce records that can *support* a compliance programme (SOC 2, PCI DSS, ISO/IEC 27001, NIST and the like). They are **not** a compliance audit, assessment, certification or attestation, and **not legal advice**. Using mecmcp, or any server built on it, does not make a system compliant. Only a qualified assessor or your legal/compliance counsel can decide that.
+
 Every mechub MCP server is built on it:
 
 | Server | Vendor | Device transport | Latest release | Status |
