@@ -277,7 +277,7 @@ pub fn redact_log_artefact(input: &str) -> Result<String, RedactError> {
 /// vocabulary — unlike [`crate::denylist::is_denylisted_key`]'s deliberate
 /// substring matching, which would turn `secret` into a false-positive match
 /// inside `secretary`.
-const REDACT_LOG_KEYS: &[&str] = &[
+pub(crate) const REDACT_LOG_KEYS: &[&str] = &[
     "pre-shared-key",
     "secret",
     "simple-password",

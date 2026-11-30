@@ -10,7 +10,8 @@
 
 #![deny(clippy::indexing_slicing, clippy::string_slice)]
 
-use crate::denylist::{is_inert_session_value, is_session_config_name};
+use crate::denylist::{is_denylisted_key, is_inert_session_value, is_session_config_name};
+use crate::junos::REDACT_LOG_KEYS;
 use std::net::IpAddr;
 
 /// Bare `session`/`sessions` is CLI vocabulary only when the next token is one
@@ -218,8 +219,93 @@ fn is_address_or_prefix(word: &str) -> bool {
         && length.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Status words that may follow a bare key in prose (`pre-shared key
+/// mismatch`, `no secret configured`). A closed list: any other word after a
+/// key may be its value (`secret hunter2`) and keeps the whole line masked.
+const STATUS_WORDS: &[&str] = &[
+    "is",
+    "are",
+    "was",
+    "not",
+    "no",
+    "configured",
+    "unconfigured",
+    "mismatch",
+    "mismatched",
+    "missing",
+    "invalid",
+    "expired",
+    "rotated",
+    "pinned",
+    "changed",
+    "required",
+    "empty",
+    "absent",
+    "present",
+    "matches",
+    "matched",
+    "found",
+    "verified",
+    "rejected",
+];
+
+/// Syslog tags whose name embeds `session`; each is followed by
+/// `session created|closed|denied` and then flow fields, not a value.
+const RT_FLOW_TAGS: &[&str] = &[
+    "rt_flow_session_create",
+    "rt_flow_session_close",
+    "rt_flow_session_deny",
+];
+
+fn is_key_word(token: &str) -> bool {
+    is_denylisted_key(token) || REDACT_LOG_KEYS.contains(&token.to_ascii_lowercase().as_str())
+}
+
+/// Whether `rest` (what follows a key token on its line) is prose: empty, or
+/// whitespace-separated words that are all [`STATUS_WORDS`] or further keys,
+/// ending in a status word. Anything else may be the key's value.
+fn is_prose_tail(rest: &str) -> bool {
+    let mut last_is_status = true;
+    for word in rest.split_whitespace() {
+        let word = word.trim_end_matches(['.', ',', ';']).to_ascii_lowercase();
+        last_is_status = STATUS_WORDS.contains(&word.as_str());
+        if !last_is_status && !(word.chars().all(is_token_char) && is_key_word(&word)) {
+            return false;
+        }
+    }
+    last_is_status
+}
+
+/// `ID: <digits>` after `Session`, as printed by `show security flow
+/// session`: the id is a plain integer, not session secret material.
+fn is_flow_session_id_row(after: &str) -> bool {
+    let trimmed = after.trim_start();
+    let Some(rest) = trimmed
+        .get(..3)
+        .filter(|label| label.eq_ignore_ascii_case("id:"))
+        .and_then(|_| trimmed.get(3..))
+    else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let (number, tail) = rest.split_at(digits);
+    !number.is_empty()
+        && is_inert_session_value(number)
+        && tail
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || c == ',')
+}
+
 /// Append `line` to `out`, replacing each shielded keyword token by a marker.
 fn shield_keywords(line: &str, prefix: &str, kept: &mut Vec<String>, out: &mut String) {
+    let upper = line.to_ascii_lowercase();
+    let has_rt_flow_tag = RT_FLOW_TAGS.iter().any(|tag| upper.contains(tag));
+    // A key earlier on the line may own a later word as its value, so prose
+    // shielding below applies only while no key has been seen.
+    let mut seen_key = false;
+    let mut seen_word = false;
     let mut rest = line;
     while !rest.is_empty() {
         let start = rest.find(is_token_char).unwrap_or(rest.len());
@@ -232,21 +318,38 @@ fn shield_keywords(line: &str, prefix: &str, kept: &mut Vec<String>, out: &mut S
         if token.is_empty() {
             return;
         }
-        let shield_it = match token.to_ascii_lowercase().as_str() {
+        let lower = token.to_ascii_lowercase();
+        let is_key = is_key_word(token);
+        let shield_it = match lower.as_str() {
             "session-init" | "session-close" | "limit-session" => statement_is_keywords_only(after),
             "session" | "sessions" => {
                 let next = after.trim_start_matches([' ', '\t']);
                 let next_end = next.find(|c: char| !is_token_char(c)).unwrap_or(next.len());
-                KEYWORD_FOLLOWERS.contains(&next.split_at(next_end).0.to_ascii_lowercase().as_str())
-                    && statement_is_keywords_only(after)
+                let next_word = next.split_at(next_end).0.to_ascii_lowercase();
+                (KEYWORD_FOLLOWERS.contains(&next_word.as_str())
+                    && statement_is_keywords_only(after))
+                    || (has_rt_flow_tag
+                        && matches!(next_word.as_str(), "created" | "closed" | "denied"))
+                    || is_flow_session_id_row(after)
             }
+            tag if RT_FLOW_TAGS.contains(&tag) => after.starts_with(':'),
             _ => false,
-        };
+        } || (
+            // Prose: a key with nothing after it, or only status words, owns
+            // no value. `key=`/`key:` attached to the token is never prose.
+            is_key
+                && seen_word
+                && !seen_key
+                && after.chars().next().is_none_or(char::is_whitespace)
+                && is_prose_tail(after)
+        );
         if shield_it {
             out.push_str(&mark(prefix, kept, token));
         } else {
             out.push_str(token);
+            seen_key |= is_key;
         }
+        seen_word = true;
         rest = after;
     }
 }
