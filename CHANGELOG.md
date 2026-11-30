@@ -27,6 +27,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 >
 > Entries from 0.21.0 onward should be written by hand at release time.
 
+## [Unreleased]
+
+### Fixed
+
+- **mecmcp-redact**: `junos::redact_text` no longer masks ordinary words that
+  merely equal or contain a secret keyword. The generic scan blanked the rest
+  of the line (or the key itself, when nothing followed) for any `session`,
+  `secret`, `PSK` or bare `key`, so `show security flow session`,
+  `Session ID: 1234, Policy name: ...` rows, `RT_FLOW_SESSION_CREATE` /
+  `_CLOSE` / `_DENY` syslog lines and prose such as `pre-shared key mismatch`
+  or `no secret configured` came back as `[REDACTED]`. The Junos pass now
+  keeps a key that ends its line, a key followed only by a closed list of
+  status words, the RT_FLOW tags and their `session created|closed|denied`
+  phrase, and `Session ID: <digits>`; it applies only while no other key
+  precedes on the line. Any key followed by a value, `key=`/`key:` forms and
+  `## SECRET-DATA` lines are masked as before. The vendor-neutral
+  `mecmcp_redact::redact_text` is unchanged.
+
 ## [0.36.0] - 2026-11-29
 
 ### Security
