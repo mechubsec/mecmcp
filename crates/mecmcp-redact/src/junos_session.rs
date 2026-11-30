@@ -332,10 +332,7 @@ fn is_key_management_daemon(after: &str) -> bool {
         && release.is_none_or(|r| {
             r.strip_prefix('[')
                 .and_then(|r| r.strip_suffix(']'))
-                .is_some_and(|r| {
-                    r.chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-                })
+                .is_some_and(|r| r.chars().all(|c| is_token_char(c) || c == '.'))
         })
 }
 

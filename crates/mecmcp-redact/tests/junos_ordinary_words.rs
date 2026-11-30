@@ -13,6 +13,7 @@ const KEPT: &[&str] = &[
     "Session ID: 6, Policy name: self-traffic-policy/1, Timeout: 54, Session State: Valid",
     "Session State: Invalid",
     "JUNOS Key Management Daemon [26.2R1.9]",
+    "JUNOS Key Management Daemon [20260619.173755_builder_junos_262_r1]",
     "  In: 10.0.0.1/1234 --> 192.0.2.5/443;tcp, Conn Tag: 0x0, If: ge-0/0/1.0, Pkts: 5, Bytes: 300,",
     "Jan  1 00:00:00 srx RT_FLOW: RT_FLOW_SESSION_CREATE: session created 10.0.0.1/1234->192.0.2.5/443 0x0 junos-https 1.1.1.1/1234->192.0.2.5/443 source-nat None 6 allow-web trust untrust 12345 N/A(N/A) ge-0/0/1.0 UNKNOWN UNKNOWN UNKNOWN",
     "RT_FLOW_SESSION_CLOSE: session closed TCP FIN: 10.0.0.1/1234->192.0.2.5/443 0x0 junos-https",
