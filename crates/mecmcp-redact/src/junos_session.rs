@@ -316,16 +316,13 @@ fn is_flow_session_state_row(after: &str) -> bool {
         && (tail.trim().is_empty() || tail.starts_with(','))
 }
 
-/// `Management Daemon` after `Key`, then nothing or a `[<release>]`, as in
-/// the `show version` line `JUNOS Key Management Daemon [26.2R1.9]`.
-fn is_key_management_daemon(after: &str) -> bool {
+/// `Manager` after `Key`, then nothing or a `[<release>]`, as in the `show
+/// version` line `JUNOS Key Manager [20260619.173755_builder_junos_262_r1]`.
+fn is_key_manager(after: &str) -> bool {
     let mut words = after.split_whitespace();
     let named = words
         .next()
-        .is_some_and(|w| w.eq_ignore_ascii_case("management"))
-        && words
-            .next()
-            .is_some_and(|w| w.eq_ignore_ascii_case("daemon"));
+        .is_some_and(|w| w.eq_ignore_ascii_case("manager"));
     let release = words.next();
     named
         && words.next().is_none()
@@ -371,7 +368,7 @@ fn shield_keywords(line: &str, prefix: &str, kept: &mut Vec<String>, out: &mut S
                     || is_flow_session_id_row(after)
                     || is_flow_session_state_row(after)
             }
-            "key" => is_key_management_daemon(after),
+            "key" => is_key_manager(after),
             tag if RT_FLOW_TAGS.contains(&tag) => after.starts_with(':'),
             _ => false,
         } || (
