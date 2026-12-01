@@ -29,6 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.3] - 2026-11-30
+
+### Fixed
+
+- **mecmcp-redact**: `junos::redact_text` keeps `show version`'s
+  `JUNOS Key Manager [<release>]` line, read from vSRX 26.2 and SRX1600 25.4.
+  0.37.1 and 0.37.2 shielded `Key Management Daemon`, which no device prints,
+  so the line still came back as `JUNOS Key [REDACTED]`. That unverified form
+  is removed.
+
 ## [0.37.2] - 2026-11-30
 
 ### Fixed
