@@ -39,10 +39,9 @@ RUN cargo build --locked --workspace --all-targets \
 # Run the CI test steps. Conformance fixtures (packaging/conformance) shell out
 # to `docker build` and are not run here.
 # The scanner container runs as root, which breaks five tests regardless of the
-# code. Four make a file or directory read-only (0400, 0500) and expect the
-# write to fail, which root bypasses. signal_reload_with_valid_pid_succeeds
-# sends SIGHUP to PID 1, which root is allowed to do and which kills the
-# container's init (a non-root run only gets EPERM).
+# code. Four make a file or directory read-only (0400, 0500, 0555) and expect
+# the write to fail, which root bypasses. signal_reload_with_valid_pid_succeeds
+# sends SIGHUP to PID 1, which under `docker run --init` is tini and ends the run.
 RUN cargo test --locked --workspace \
       --features mecmcp-audit/test-util,mecmcp-changeset/test-util,mecmcp-transport/test-util,mecmcp-runtime/state-cmd \
       -- --skip test_already_0400_not_widened \
