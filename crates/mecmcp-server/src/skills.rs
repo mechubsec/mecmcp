@@ -289,7 +289,10 @@ fn headings(markdown: &str) -> Vec<Heading<'_>> {
     let mut found = Vec::new();
     let mut fence: Option<(u8, usize)> = None;
     let mut offset = 0;
-    let mut in_frontmatter = markdown.starts_with("---");
+    let mut in_frontmatter = markdown
+        .lines()
+        .next()
+        .is_some_and(|line| line.trim_end() == "---");
     for (index, line) in markdown.split_inclusive('\n').enumerate() {
         let start = offset;
         offset += line.len();
@@ -319,14 +322,27 @@ fn headings(markdown: &str) -> Vec<Heading<'_>> {
             fence = Some((stripped.as_bytes()[0], run));
             continue;
         }
-        let level = trimmed.bytes().take_while(|&b| b == b'#').count();
-        if (1..=6).contains(&level)
-            && trimmed[level..].starts_with(' ')
-            && !trimmed[level..].trim().is_empty()
+        // CommonMark: up to three spaces of indent, 1-6 `#`, then a space.
+        let indent = trimmed.bytes().take_while(|&b| b == b' ').count();
+        let atx = &trimmed[indent..];
+        let level = atx.bytes().take_while(|&b| b == b'#').count();
+        if indent <= 3
+            && (1..=6).contains(&level)
+            && atx[level..].starts_with(' ')
+            && !atx[level..].trim().is_empty()
         {
+            // Closing hashes only count when whitespace separates them from the title
+            // (`# C#` is titled `C#`).
+            let text = atx[level..].trim();
+            let unhashed = text.trim_end_matches('#');
+            let title = if unhashed.is_empty() || unhashed.ends_with(' ') {
+                unhashed.trim_end()
+            } else {
+                text
+            };
             found.push(Heading {
                 level,
-                title: trimmed[level..].trim().trim_end_matches('#').trim_end(),
+                title,
                 start,
             });
         }
@@ -403,6 +419,16 @@ mod tests {
                 .unwrap(),
             "Notes"
         );
+    }
+
+    #[test]
+    fn heading_edge_cases_follow_commonmark() {
+        // A thematic break is not frontmatter; `C#` keeps its hash; three spaces of indent
+        // still make a heading, four make code.
+        let text = "----\n# Setup\nsteps\n  # Usage\nother\n## C#\nx\n## Done ##\n    # code\n";
+        assert_eq!(outline(text), "Setup\nUsage\n  C#\n  Done");
+        assert_eq!(section_of(text, "C#").unwrap(), "## C#\nx");
+        assert!(!section_of(text, "Setup").unwrap().contains("other"));
     }
 
     #[test]
