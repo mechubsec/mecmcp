@@ -3,6 +3,7 @@
 //! The other integration tests pass `tls: None`, and the `tls` module's own
 //! tests handshake against a bare `TlsAcceptor`, so nothing else would notice
 //! a dependency bump breaking the `Some(config)` path of the listener.
+#![allow(deprecated)] // rustls 0.23.48: ring::default_provider lacks PQ kx; test rig only
 
 use std::sync::Arc;
 
