@@ -69,13 +69,17 @@ pub fn check_tool_descriptions(tools: &[Tool], opted_in: &[&str]) -> Vec<Descrip
             continue;
         };
         let description = tool.description.as_deref().unwrap_or_default();
-        if !description.contains("Use for") {
+        let use_for = description.find("Use for");
+        if use_for.is_none() {
             flag(name, "missing `Use for`".into());
         }
         let Some(not_for) = description.find("NOT for") else {
             flag(name, "missing `NOT for`".into());
             continue;
         };
+        if use_for.is_some_and(|at| at > not_for) {
+            flag(name, "`Use for` must come before `NOT for`".into());
+        }
         let targets = instead_targets(&description[not_for..]);
         if targets.is_empty() {
             flag(name, "no `use <tool> instead` after `NOT for`".into());
@@ -159,6 +163,18 @@ mod tests {
         assert_eq!(
             problems(&list, &["c"]),
             ["no `use <tool> instead` after `NOT for`"]
+        );
+    }
+
+    #[test]
+    fn use_for_must_precede_not_for() {
+        let list = vec![
+            tool("a", "NOT for x (use b instead). Use for y."),
+            tool("b", "b"),
+        ];
+        assert_eq!(
+            problems(&list, &["a"]),
+            ["`Use for` must come before `NOT for`"]
         );
     }
 
