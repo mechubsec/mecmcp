@@ -11,6 +11,7 @@
 //!
 //!     cargo run -p mecmcp-transport --example evidence_probe -- \
 //!         https://192.0.2.31:8443 /path/to/ssdf-ca.crt
+#![allow(deprecated)] // rustls 0.23.48: ring::default_provider lacks PQ kx; test rig only
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
