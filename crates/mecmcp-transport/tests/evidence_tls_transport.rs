@@ -9,7 +9,7 @@
 //! a rustls crypto provider, and that choice is already made and documented
 //! here. Making it twice is how aws-lc-rs got linked into a ring build and
 //! broke TLS in a downstream server.
-
+#![allow(deprecated)] // rustls 0.23.48: ring::default_provider lacks PQ kx; test rig only
 #![allow(clippy::unwrap_used)]
 
 use mecmcp_audit::sinks::ssdf::{HttpRequest, HttpTransport};

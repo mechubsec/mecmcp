@@ -193,6 +193,10 @@ fn io_error(path: &Path, error: std::io::Error) -> TlsError {
 
 #[cfg(test)]
 mod tests {
+    // rustls 0.23.48 deprecates ring::default_provider (no post-quantum kx). These tests only need
+    // a working provider and the ring backend is the declared D4 choice, so allow it here.
+    #![allow(deprecated)]
+
     use super::*;
 
     #[test]
