@@ -60,6 +60,8 @@
 //! redacted, just not by this function.
 
 pub mod authorize;
+#[cfg(feature = "skills")]
+pub mod skills;
 mod tool_description;
 mod whoami;
 mod xml_json;

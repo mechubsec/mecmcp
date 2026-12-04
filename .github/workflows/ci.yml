@@ -54,7 +54,7 @@ jobs:
         # offer -- seeding a change set in a state only the lifecycle can
         # produce, and installing a tracing subscriber per thread -- and a gate
         # that CI does not open is a test that does not exist.
-        run: cargo test --workspace --locked --features mecmcp-audit/test-util,mecmcp-changeset/test-util,mecmcp-transport/test-util,mecmcp-runtime/state-cmd
+        run: cargo test --workspace --locked --features mecmcp-audit/test-util,mecmcp-changeset/test-util,mecmcp-transport/test-util,mecmcp-runtime/state-cmd,mecmcp-server/skills
 
       - name: Run verified-approver and oauth-resource tests
         # `verified-approver` is not in the workspace --all-features test run above

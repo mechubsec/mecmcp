@@ -31,6 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **mecmcp-server**: skill serving behind the new `skills` feature (off by default; it
+  enables rmcp's `skills-fs`). `skills::SkillTools` wraps an rmcp `SkillCatalog` for
+  SEP-2640 `skill://` resources and gives the fallback tools
+  `list_<prefix>_skills` / `read_<prefix>_skill` with a server-chosen prefix, scope
+  check and audit record built in. `read` takes an optional `section`: absent returns
+  the whole file (what rustjunosmcp serves today), `""` the heading outline, a heading
+  title that heading and what is under it. Adopting it is a drop-in for rustjunosmcp apart from the new argument (#662).
 - **mecmcp-server**: tool-description convention (`Use for` / `NOT for` /
   `use <tool> instead`), documented in `docs/TOOL-DESCRIPTIONS.md`, with
   `check_tool_descriptions` and `assert_tool_descriptions` for a server to call
