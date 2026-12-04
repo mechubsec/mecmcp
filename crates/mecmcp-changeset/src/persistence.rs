@@ -328,13 +328,23 @@ pub fn validate_state_with_key(
             {
                 return Err(PersistenceError::new(format!(
                     "changeset state approval carries digest_version {} but also carries \
-                     mechanism/issuer/subject fields, which only a v7 or v8 digest binds",
+                     mechanism/issuer/subject fields, which only a v7 digest binds",
                     approval.digest_version
                 )));
             }
 
             // `plan_digest` is bound only by a v8 digest, and a v8 record must carry one
             // (mecmcp#636). Either mismatch is an unauthenticated or stripped field.
+            // A waiver verifies under the waiver digest, which binds no plan, so a waiver
+            // carrying either would claim a binding nothing signed.
+            if approval.approver.is_none()
+                && (approval.digest_version == 8 || approval.plan_digest.is_some())
+            {
+                return Err(PersistenceError::new(
+                    "changeset state waiver carries digest_version 8 or a plan_digest, \
+                     which only a genuine v8 approval can bind",
+                ));
+            }
             if (approval.digest_version == 8) != approval.plan_digest.is_some() {
                 return Err(PersistenceError::new(format!(
                     "changeset state approval carries digest_version {} but plan_digest is {}; \
@@ -368,7 +378,7 @@ pub fn validate_state_with_key(
             {
                 return Err(PersistenceError::new(format!(
                     "changeset state approval carries digest_version {} but this deployment \
-                     requires keyed (v6/v7/v8) approvals: it is not signed under the keyed rule",
+                     requires keyed (v6/v7) approvals: it is not signed under the keyed rule",
                     approval.digest_version
                 )));
             }

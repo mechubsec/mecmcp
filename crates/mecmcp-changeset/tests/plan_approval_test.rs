@@ -298,3 +298,23 @@ async fn tampering_with_the_plan_fields_fails_load() {
     let downgraded = load_after_edit(|approval, _| approval["digest_version"] = 7.into()).await;
     assert!(downgraded.unwrap_err().contains("plan_digest"));
 }
+
+#[tokio::test]
+async fn a_waiver_cannot_carry_a_plan_binding() {
+    // Re-label an ordinary approval as a waiver-shaped record that claims v8 and a plan.
+    let rig = rig(true);
+    let (id, digest) = propose(&rig).await;
+    rig.coordinator
+        .approve_change_set(id.clone(), "srx1".to_owned(), &bob(), digest)
+        .await
+        .unwrap();
+    let mut state: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&rig.path).unwrap()).unwrap();
+    let approval = &mut state["state"]["change_sets"][&id]["approval"];
+    approval.as_object_mut().unwrap().remove("approver");
+    approval["digest_version"] = 8.into();
+    approval["plan_digest"] = format!("sha256:{}", "e".repeat(64)).into();
+    std::fs::write(&rig.path, serde_json::to_vec(&state).unwrap()).unwrap();
+    let loaded = read_state_with_key(&rig.path, limits().max_state_bytes, Some(&rig.key));
+    assert!(loaded.is_err());
+}
