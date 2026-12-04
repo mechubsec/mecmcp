@@ -11,6 +11,11 @@ authors.workspace      = true
 [lints]
 workspace = true
 
+[features]
+# Skill serving (mecmcp#662): rmcp's `skills-fs` pulls the filesystem catalog and its
+# YAML/capability-fs deps, so it stays off for servers that carry no skills (decision D4).
+skills = ["rmcp/skills-fs"]
+
 [dependencies]
 # `default-features = false`: only `rmcp::model` is needed here. The transport
 # features live in mecmcp-transport, and a handler-helper crate that dragged a
@@ -31,6 +36,7 @@ thiserror   = { workspace = true }
 tracing     = { workspace = true }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 chrono = { workspace = true }
 mecmcp-audit = { version = "0.37.3", path = "../mecmcp-audit", features = ["test-util"] }
 tracing-subscriber = { workspace = true }

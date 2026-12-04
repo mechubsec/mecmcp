@@ -93,6 +93,7 @@ mecmcp-transport   build_streamable_http_router · serve_router · apply_bearer_
                    HostOriginPolicy · ToolScopePreflight · TargetField · test_client::McpClient
 mecmcp-server      authorize_call · authorize_tool · authorize_target
                    caller_from_extensions · tool_result · bounded_text
+                   assert_tool_descriptions · skills::SkillTools (feature `skills`)
 ```
 
 ### Domain
