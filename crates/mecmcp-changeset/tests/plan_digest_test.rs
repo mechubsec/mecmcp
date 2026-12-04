@@ -131,3 +131,78 @@ fn membership_requires_an_exact_match() {
         B
     ));
 }
+
+/// Approval digest v8, computed independently:
+/// `hmac.new(b"0123456789abcdef0123456789abcdef", json.dumps(["mecmcp-approval-v8","cs-aaa",
+/// "sha256:"+"a"*64, GOLDEN, None,"alice","bob",1700000000,"token",None,None],
+/// separators=(",",":")).encode(), hashlib.sha256).hexdigest()`. The v7 line is the same
+/// inputs without the plan field under the v7 domain.
+#[test]
+fn v8_golden_vector_and_domain_separation() {
+    use mecmcp_changeset::digest::{
+        compute_approval_digest_v7, compute_approval_digest_v8, verify_approval_digest_v8,
+    };
+    let key = b"0123456789abcdef0123456789abcdef";
+    let change_set = A;
+    let v8 = compute_approval_digest_v8(
+        key,
+        "cs-aaa",
+        change_set,
+        GOLDEN,
+        None,
+        "alice",
+        "bob",
+        1_700_000_000,
+        "token",
+        None,
+        None,
+    );
+    assert_eq!(
+        v8,
+        "sha256:7bf217f072efed5b849e1931776f8dbd89d0533373e90a7fe75d071b257af5cc"
+    );
+    let v7 = compute_approval_digest_v7(
+        key,
+        "cs-aaa",
+        change_set,
+        None,
+        "alice",
+        "bob",
+        1_700_000_000,
+        "token",
+        None,
+        None,
+    );
+    assert_eq!(
+        v7,
+        "sha256:5c30bee78c73b590be30ec9a15e887adb2602576fc6979bc8080a1ca050dac8a"
+    );
+    assert!(verify_approval_digest_v8(
+        key,
+        "cs-aaa",
+        change_set,
+        GOLDEN,
+        None,
+        "alice",
+        "bob",
+        1_700_000_000,
+        "token",
+        None,
+        None,
+        &v8,
+    ));
+    assert!(!verify_approval_digest_v8(
+        key,
+        "cs-aaa",
+        change_set,
+        B,
+        None,
+        "alice",
+        "bob",
+        1_700_000_000,
+        "token",
+        None,
+        None,
+        &v8,
+    ));
+}

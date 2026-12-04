@@ -596,6 +596,8 @@ pub struct ApprovalRecord {
     /// are never promoted — which needs the version to travel with the record
     /// rather than with the file.
     ///
+    /// v8 is v7 plus the cross-server plan digest ([`plan_digest`](Self::plan_digest)).
+    ///
     /// Defaults to 4: a file at schema version 4 or above has already had any
     /// legacy approval migrated to v4 by `read_state`, so an absent field means
     /// v4. Records below that are handled by the file-version branch instead.
@@ -619,6 +621,12 @@ pub struct ApprovalRecord {
     /// `mecmcp-oidc`'s claim extraction, which never reads one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
+    /// The cross-server plan this approval cites (mecmcp#636): the
+    /// [`crate::plan::plan_digest`] of the plan this change set is a member of.
+    /// Present exactly when `digest_version` is 8, whose keyed digest binds it; a
+    /// record of any other version carrying one is rejected on load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_digest: Option<String>,
 }
 
 /// The default [`ApprovalRecord::digest_version`] — see that field.

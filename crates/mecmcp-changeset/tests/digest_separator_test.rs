@@ -284,6 +284,7 @@ fn load_rejects_separator_in_approver() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
 
     let mut change_sets = BTreeMap::new();
@@ -359,6 +360,7 @@ fn load_rejects_separator_in_owner() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
 
     let mut change_sets = BTreeMap::new();
@@ -493,6 +495,7 @@ fn load_accepts_clean_approval() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
 
     let mut change_sets = BTreeMap::new();
@@ -636,6 +639,7 @@ fn a_legacy_approval_migrates_to_v4_and_still_verifies() {
             mechanism: None,
             issuer: None,
             subject: None,
+            plan_digest: None,
         }),
         operation_id: None,
         policy_signature: String::new(),

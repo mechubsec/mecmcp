@@ -5,9 +5,11 @@ use crate::{
     coordinator::{ChangesetCoordinator, CoordinatorError},
     digest::{
         change_set_digest, compute_approval_digest_v5, compute_approval_digest_v7,
-        compute_waiver_digest_v3, validate_digest, validate_principal_for_digest,
+        compute_approval_digest_v8, compute_waiver_digest_v3, validate_digest,
+        validate_principal_for_digest,
     },
     lifecycle::ChangeSetState,
+    plan::{PlanCitation, verify_plan_membership},
     records::{ApprovalRecord, ChangeSetRecord, OwnerSubject, WaiverKind, WaiverRecord},
 };
 use serde::Serialize;
@@ -286,6 +288,90 @@ impl ChangesetCoordinator {
         approver: &ApproverIdentity,
         expected_digest: String,
     ) -> Result<ChangeSetOutput, CoordinatorError> {
+        self.approve_inner(change_set_id, device, approver, expected_digest, None)
+            .await
+    }
+
+    /// [`approve_change_set`](Self::approve_change_set) for a change set that is one member
+    /// of a cross-server plan (mecmcp#636): the approval cites the plan and is signed over it.
+    ///
+    /// Runs every gate `approve_change_set` runs, then checks that `citation.plan_digest` is
+    /// the digest of `citation.members` and that this server's change set is among them with
+    /// the same device and digest (`own_server_id` is the server's evidence `server_id`).
+    /// The approval is then recorded under the keyed v8 digest, which binds the plan digest,
+    /// and the evidence record carries it as `plan_digest`.
+    ///
+    /// Refused when no approval digest key is configured: v8 is keyed-only. The planner
+    /// cannot approve its own plan because the per-server owner and subject checks still
+    /// apply to this server's member. Lab-mode waivers are unchanged and bind no plan.
+    ///
+    /// # Errors
+    /// As [`approve_change_set`](Self::approve_change_set), plus `approval_digest_key` when
+    /// no key is configured and `plan` when the citation does not cover this change set.
+    pub async fn approve_change_set_in_plan(
+        &self,
+        change_set_id: String,
+        device: String,
+        approver: &ApproverIdentity,
+        expected_digest: String,
+        citation: &PlanCitation,
+        own_server_id: &str,
+    ) -> Result<ChangeSetOutput, CoordinatorError> {
+        self.approve_inner(
+            change_set_id,
+            device,
+            approver,
+            expected_digest,
+            Some((citation, own_server_id)),
+        )
+        .await
+    }
+
+    /// [`approve_change_set_in_plan`](Self::approve_change_set_in_plan), first requiring that
+    /// every device the change set targets is inside the approver's scope, exactly as
+    /// [`approve_change_set_within`](Self::approve_change_set_within) does. A server's approve
+    /// handler should call this rather than the unscoped form.
+    ///
+    /// # Errors
+    /// As [`approve_change_set_in_plan`](Self::approve_change_set_in_plan), and if any target
+    /// is out of scope.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn approve_change_set_in_plan_within(
+        &self,
+        change_set_id: String,
+        device: String,
+        approver: &ApproverIdentity,
+        expected_digest: String,
+        citation: &PlanCitation,
+        own_server_id: &str,
+        in_scope: &(dyn Fn(&str) -> bool + Sync),
+    ) -> Result<ChangeSetOutput, CoordinatorError> {
+        let record = self.change_set(&change_set_id, &device).await?;
+        if record.targets().iter().any(|target| !in_scope(target)) {
+            return Err(CoordinatorError::new(
+                "device",
+                "the approver's device scope does not cover every device this change set targets",
+            ));
+        }
+        self.approve_change_set_in_plan(
+            change_set_id,
+            device,
+            approver,
+            expected_digest,
+            citation,
+            own_server_id,
+        )
+        .await
+    }
+
+    async fn approve_inner(
+        &self,
+        change_set_id: String,
+        device: String,
+        approver: &ApproverIdentity,
+        expected_digest: String,
+        plan: Option<(&PlanCitation, &str)>,
+    ) -> Result<ChangeSetOutput, CoordinatorError> {
         validate_digest(&expected_digest, "expected_digest")
             .map_err(|e| CoordinatorError::new("expected_digest", e.to_string()))?;
 
@@ -395,6 +481,27 @@ impl ChangesetCoordinator {
             ));
         }
 
+        // Plan-cited approval (mecmcp#636): after every per-server gate above, so a refusal
+        // never depends on plan content, and before anything is signed.
+        if let Some((citation, own_server_id)) = plan {
+            if self.approval_digest_key().is_none() {
+                return Err(CoordinatorError::new(
+                    "approval_digest_key",
+                    "plan-bound approval requires a keyed approval digest \
+                     (--approval-digest-key-file); the v8 digest that binds the plan is keyed-only",
+                ));
+            }
+            verify_plan_membership(
+                &citation.members,
+                &citation.plan_digest,
+                own_server_id,
+                &change_set_id,
+                &device,
+                &record.digest,
+            )
+            .map_err(|error| CoordinatorError::new("plan", error.to_string()))?;
+        }
+
         // The v4 encoding is unambiguous by construction, so this check is no
         // longer what keeps pairings apart. It stays as an input rule: a `|` in
         // a principal is a sign of a malformed token name, and letting one in
@@ -444,22 +551,38 @@ impl ChangesetCoordinator {
             .owner_subject
             .as_ref()
             .map(|s| (s.issuer.as_str(), s.subject.as_str()));
+        let cited_plan = plan.map(|(citation, _)| citation.plan_digest.as_str());
         let (approval_digest, digest_version, mechanism, issuer, subject) =
             if let Some(key) = self.approval_digest_key() {
                 (
-                    compute_approval_digest_v7(
-                        key,
-                        &change_set_id,
-                        &record.digest,
-                        preview_digest.as_deref(),
-                        &record.owner,
-                        &approver_principal,
-                        now,
-                        approver.mechanism(),
-                        approver_oidc,
-                        owner_subject_pair,
-                    ),
-                    7,
+                    match cited_plan {
+                        Some(cross_server_plan) => compute_approval_digest_v8(
+                            key,
+                            &change_set_id,
+                            &record.digest,
+                            cross_server_plan,
+                            preview_digest.as_deref(),
+                            &record.owner,
+                            &approver_principal,
+                            now,
+                            approver.mechanism(),
+                            approver_oidc,
+                            owner_subject_pair,
+                        ),
+                        None => compute_approval_digest_v7(
+                            key,
+                            &change_set_id,
+                            &record.digest,
+                            preview_digest.as_deref(),
+                            &record.owner,
+                            &approver_principal,
+                            now,
+                            approver.mechanism(),
+                            approver_oidc,
+                            owner_subject_pair,
+                        ),
+                    },
+                    if cited_plan.is_some() { 8 } else { 7 },
                     Some(approver.mechanism().to_owned()),
                     approver_oidc.map(|(issuer, _)| issuer.to_owned()),
                     approver_oidc.map(|(_, subject)| subject.to_owned()),
@@ -493,6 +616,7 @@ impl ChangesetCoordinator {
             mechanism,
             issuer,
             subject,
+            plan_digest: cited_plan.map(str::to_owned),
         });
 
         self.update_change_set_from(observed, record.clone())
@@ -503,12 +627,13 @@ impl ChangesetCoordinator {
         if let Some(evidence) = self.evidence() {
             // The mechanism comes from the identity itself, not from `ApprovalRecord`, whose
             // `mechanism` is absent on the unkeyed digest path.
-            evidence.approval_with_identity(
+            evidence.approval_with_plan(
                 &change_set_id,
                 &change_set_id,
                 &approver_principal,
                 "approved",
                 Some((approver.mechanism(), approver.oidc_subject())),
+                cited_plan,
             );
         }
 
@@ -683,6 +808,7 @@ impl ChangesetCoordinator {
             mechanism: None,
             issuer: None,
             subject: None,
+            plan_digest: None,
         });
 
         self.update_change_set_from(observed, record.clone())
@@ -834,6 +960,7 @@ impl ChangesetCoordinator {
             mechanism: None,
             issuer: None,
             subject: None,
+            plan_digest: None,
         });
 
         self.update_change_set_from(observed, record.clone())

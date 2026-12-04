@@ -529,6 +529,92 @@ pub fn verify_approval_digest_v7(
     expected.as_bytes().ct_eq(candidate.as_bytes()).into()
 }
 
+/// The approval digest, extended to bind a cross-server plan (mecmcp#636).
+///
+/// v8 is v7's keyed HMAC with one more field, `cross_server_plan_digest`: the
+/// [`crate::plan::plan_digest`] of the plan the change set belongs to. Binding it makes
+/// "this approver approved this change set *as part of that plan*" tamper-evident; a v7
+/// record says nothing about any plan.
+///
+/// Naming: in v4-v7 the parameter called `plan_digest` means the *change-set* digest.
+/// Here that stays `plan_digest`, and the new cross-server value is
+/// `cross_server_plan_digest` (serialized as `ApprovalRecord::plan_digest`).
+///
+/// The domain marker is `"mecmcp-approval-v8"`, so a v8 digest cannot equal a same-input
+/// v7 one. Keyed-only, like v6 and v7.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn compute_approval_digest_v8(
+    key: &[u8],
+    change_set_id: &str,
+    plan_digest: &str,
+    cross_server_plan_digest: &str,
+    preview_digest: Option<&str>,
+    owner: &str,
+    approver: &str,
+    approved_at_unix: u64,
+    mechanism: &str,
+    approver_oidc: Option<(&str, &str)>,
+    owner_subject: Option<(&str, &str)>,
+) -> String {
+    use hmac::{Hmac, KeyInit, Mac};
+
+    let canonical = serde_json::to_vec(&(
+        "mecmcp-approval-v8",
+        change_set_id,
+        plan_digest,
+        cross_server_plan_digest,
+        preview_digest,
+        owner,
+        approver,
+        approved_at_unix,
+        mechanism,
+        approver_oidc,
+        owner_subject,
+    ))
+    .expect("approval digest inputs are primitives and cannot fail to serialize");
+
+    let mut mac =
+        <Hmac<Sha256>>::new_from_slice(key).expect("HMAC-SHA256 accepts a key of any length");
+    mac.update(&canonical);
+    format!("sha256:{}", bytes_hex(&mac.finalize().into_bytes()))
+}
+
+/// Verifies a v8 approval digest against the deployment's key, in constant time.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn verify_approval_digest_v8(
+    key: &[u8],
+    change_set_id: &str,
+    plan_digest: &str,
+    cross_server_plan_digest: &str,
+    preview_digest: Option<&str>,
+    owner: &str,
+    approver: &str,
+    approved_at_unix: u64,
+    mechanism: &str,
+    approver_oidc: Option<(&str, &str)>,
+    owner_subject: Option<(&str, &str)>,
+    candidate: &str,
+) -> bool {
+    use subtle::ConstantTimeEq;
+
+    let expected = compute_approval_digest_v8(
+        key,
+        change_set_id,
+        plan_digest,
+        cross_server_plan_digest,
+        preview_digest,
+        owner,
+        approver,
+        approved_at_unix,
+        mechanism,
+        approver_oidc,
+        owner_subject,
+    );
+    expected.as_bytes().ct_eq(candidate.as_bytes()).into()
+}
+
 /// Validates that a principal identifier does not contain the digest separator.
 ///
 /// `compute_approval_digest` and the legacy `compute_waiver_digest` join their

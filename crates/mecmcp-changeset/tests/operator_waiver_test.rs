@@ -249,6 +249,7 @@ fn v3_waiver_round_trip_and_version_dependence() {
             mechanism: None,
             issuer: None,
             subject: None,
+            plan_digest: None,
         }),
         expires_at_unix: approved_at + 900,
         operation_id: None,
@@ -608,6 +609,7 @@ async fn an_expired_waiver_does_not_authorize_apply() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
 
     write_state_for_test(&state_path, &state, 8 * 1024 * 1024).expect("write state");
@@ -713,6 +715,7 @@ async fn lab_mode_disabled_after_waiver_does_not_authorize_apply() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
 
     write_state_for_test(&state_path, &state, 8 * 1024 * 1024).expect("write state");
@@ -810,6 +813,7 @@ async fn pre_guard_waiver_expiry_check_fails_without_blocking() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     write_state_for_test(&state_path, &state, 8 * 1024 * 1024).expect("write state");
 
@@ -917,6 +921,7 @@ async fn post_guard_waiver_expiry_check_detects_toctou_rewrite() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     write_state_for_test(&state_path, &state, 8 * 1024 * 1024).expect("write state");
 
@@ -1022,6 +1027,7 @@ async fn post_guard_waiver_expiry_check_detects_toctou_rewrite() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     coordinator
         .update_change_set(updated_change_set)
@@ -1088,6 +1094,7 @@ async fn waiver_at_exact_expiry_instant_is_expired() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     write_state_for_test(&state_path, &state, 8 * 1024 * 1024).expect("write state");
 

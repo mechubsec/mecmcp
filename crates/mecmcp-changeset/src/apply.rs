@@ -794,6 +794,7 @@ mod tests {
                 mechanism: None,
                 issuer: None,
                 subject: None,
+                plan_digest: None,
             }),
             policy_signature: "test".to_owned(),
             targets: vec![],
