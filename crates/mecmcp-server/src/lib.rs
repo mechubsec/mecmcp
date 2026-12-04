@@ -60,6 +60,7 @@
 //! redacted, just not by this function.
 
 pub mod authorize;
+mod tool_description;
 mod whoami;
 mod xml_json;
 
@@ -69,6 +70,9 @@ pub use authorize::{
 };
 pub use mecmcp_auth::WHOAMI_TOOL;
 pub use mecmcp_redact::Untrusted;
+pub use tool_description::{
+    DescriptionViolation, assert_tool_descriptions, check_tool_descriptions,
+};
 pub use whoami::{WHOAMI_DESCRIPTION, whoami};
 pub use xml_json::{XmlProjectionError, xml_to_json};
 

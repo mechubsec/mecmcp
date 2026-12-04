@@ -29,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **mecmcp-server**: tool-description convention (`Use for` / `NOT for` /
+  `use <tool> instead`), documented in `docs/TOOL-DESCRIPTIONS.md`, with
+  `check_tool_descriptions` and `assert_tool_descriptions` for a server to call
+  over its tool list (opt-in by tool name) (#663).
+
+### Fixed
+
+- **mecmcp-transport**: test rigs allow rustls 0.23.48's deprecation of
+  `ring::default_provider`, which turned the fresh-resolve MSRV job red.
+
 ## [0.37.3] - 2026-11-30
 
 ### Fixed
