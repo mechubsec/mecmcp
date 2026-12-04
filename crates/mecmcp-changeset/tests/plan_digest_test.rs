@@ -133,7 +133,7 @@ fn membership_requires_an_exact_match() {
 }
 
 /// Approval digest v8, computed independently:
-/// `hmac.new(b"0123456789abcdef0123456789abcdef", json.dumps(["mecmcp-approval-v8","cs-aaa",
+/// `hmac.new(bytes(range(32)), json.dumps(["mecmcp-approval-v8","cs-aaa",
 /// "sha256:"+"a"*64, GOLDEN, None,"alice","bob",1700000000,"token",None,None],
 /// separators=(",",":")).encode(), hashlib.sha256).hexdigest()`. The v7 line is the same
 /// inputs without the plan field under the v7 domain.
@@ -142,7 +142,9 @@ fn v8_golden_vector_and_domain_separation() {
     use mecmcp_changeset::digest::{
         compute_approval_digest_v7, compute_approval_digest_v8, verify_approval_digest_v8,
     };
-    let key = b"0123456789abcdef0123456789abcdef";
+    // Bytes 0..32, built at runtime (a committed key literal trips secret scanners).
+    let key: Vec<u8> = (0..32).collect();
+    let key = key.as_slice();
     let change_set = A;
     let v8 = compute_approval_digest_v8(
         key,
@@ -159,7 +161,7 @@ fn v8_golden_vector_and_domain_separation() {
     );
     assert_eq!(
         v8,
-        "sha256:7bf217f072efed5b849e1931776f8dbd89d0533373e90a7fe75d071b257af5cc"
+        "sha256:4a09b3d2f3195bedf56c1e1c2b824eeec693dc27fd3ce0aa996a649fac8e02cd"
     );
     let v7 = compute_approval_digest_v7(
         key,
@@ -175,7 +177,7 @@ fn v8_golden_vector_and_domain_separation() {
     );
     assert_eq!(
         v7,
-        "sha256:5c30bee78c73b590be30ec9a15e887adb2602576fc6979bc8080a1ca050dac8a"
+        "sha256:6a82d339175583aef2a6e6411e3923dfc7cfa2506467a7c71d864178e3c12e23"
     );
     assert!(verify_approval_digest_v8(
         key,
