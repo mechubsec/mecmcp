@@ -110,6 +110,7 @@ Where a write becomes reviewable.
 ```
 mecmcp-changeset   DeviceTransaction · ChangesetCoordinator · change_set_digest
                    WaiverKind · ApplyHandle · resolve_persisted_operation
+                   PlanMember · plan_digest · approve_change_set_in_plan
 mecmcp-inventory   Inventory<D,P> · FileInventory · validate_device_name · ConfigAuthority
 mecmcp-policy      Policy<A> · CompiledRule<A> · RuleSource · evaluate · check_command
 mecmcp-device      DeviceLock · FlockDeviceLock · DeviceLockGuard · Cancellable

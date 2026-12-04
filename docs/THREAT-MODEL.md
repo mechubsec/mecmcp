@@ -79,6 +79,15 @@ LLM / MCP client ──(1)── mecmcp server ──(2)── network device / 
 
 ## Residual risk (accepted)
 
+- **Cross-server plans bind, but do not enforce, order or identity
+  ([#636](https://github.com/mechubsec/mecmcp/issues/636),
+  [`docs/CROSS-SERVER-PLANS.md`](CROSS-SERVER-PLANS.md)).** A plan digest binds each member's
+  `server_id`, device, change-set id and digest, and their order, under the keyed v8
+  approval digest. It does not apply anything: only an orchestrator enforces order and
+  stop-on-failure. The planner-cannot-approve rule is per server; across servers it holds
+  only with strict OIDC subjects. The first plan-bound approval writes state schema 10,
+  which older binaries cannot read (rollback needs the pre-upgrade snapshot).
+
 - **Prompt injection is unsolved (T1).** Controls limit *what* a hijacked model can do
   (scopes, two-person approval). They cannot stop it trying. Give read-only
   tokens to any client that reads untrusted text.
