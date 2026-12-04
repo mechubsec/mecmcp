@@ -167,7 +167,16 @@ impl SkillTools {
                     .into(),
             ));
         }
-        let uri = format!("skill://{name}/{relative}");
+        // `list` advertises the frontmatter name, which for a nested skill is not its path,
+        // so resolve through the catalog before building the file URI.
+        let base = self
+            .catalog
+            .skills()
+            .iter()
+            .find(|skill| skill.frontmatter.name == name)
+            .and_then(|skill| skill.uri.strip_suffix("SKILL.md").map(str::to_owned))
+            .unwrap_or_else(|| format!("skill://{}/", encode_path(name)));
+        let uri = format!("{base}{}", encode_path(relative));
         let found = self.catalog.read_resource(&uri).ok_or_else(|| {
             SkillReadError::NotFound(format!(
                 "no skill file {uri}; list skills with {}",
@@ -249,6 +258,20 @@ impl SkillTools {
     }
 }
 
+/// Percent-encode a path the way the catalog builds its `skill://` keys.
+fn encode_path(path: &str) -> String {
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(path.len());
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
+            encoded.push(char::from(byte));
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
 fn plain_segment(part: &str) -> bool {
     !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', '\0'])
 }
@@ -264,7 +287,7 @@ struct Heading<'a> {
 // shortcut: ATX (`#`) headings only, no setext underlines; upgrade if a skill uses them.
 fn headings(markdown: &str) -> Vec<Heading<'_>> {
     let mut found = Vec::new();
-    let mut fence: Option<&str> = None;
+    let mut fence: Option<(u8, usize)> = None;
     let mut offset = 0;
     let mut in_frontmatter = markdown.starts_with("---");
     for (index, line) in markdown.split_inclusive('\n').enumerate() {
@@ -277,13 +300,23 @@ fn headings(markdown: &str) -> Vec<Heading<'_>> {
             continue;
         }
         let stripped = trimmed.trim_start();
-        let marker = ["```", "~~~"].into_iter().find(|m| stripped.starts_with(m));
-        match (fence, marker) {
-            (Some(open), Some(m)) if open == m => fence = None,
-            (None, Some(m)) => fence = Some(m),
-            _ => {}
+        let run = stripped
+            .bytes()
+            .take_while(|&b| matches!(b, b'`' | b'~') && Some(b) == stripped.bytes().next())
+            .count();
+        if let Some((open_char, open_len)) = fence {
+            // A closing fence repeats the opening character at least as many times and
+            // carries nothing else; anything shorter is code (CommonMark).
+            if run >= open_len
+                && stripped.bytes().next() == Some(open_char)
+                && stripped[run..].trim().is_empty()
+            {
+                fence = None;
+            }
+            continue;
         }
-        if fence.is_some() || marker.is_some() {
+        if run >= 3 {
+            fence = Some((stripped.as_bytes()[0], run));
             continue;
         }
         let level = trimmed.bytes().take_while(|&b| b == b'#').count();
@@ -346,6 +379,37 @@ mod tests {
         fs::write(dir.path().join("secret.txt"), "outside").unwrap();
         let tools = SkillTools::load(dir.path(), "junos").unwrap();
         (dir, tools)
+    }
+
+    #[test]
+    fn nested_skills_and_awkward_file_names_resolve() {
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("group").join("inner");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(
+            nested.join("SKILL.md"),
+            "---\nname: inner\ndescription: d\n---\n# Inner\n",
+        )
+        .unwrap();
+        fs::write(nested.join("some notes.md"), "# Notes\n").unwrap();
+        let tools = SkillTools::load(dir.path(), "x").unwrap();
+        assert_eq!(
+            tools.read("inner", None, None).unwrap(),
+            "---\nname: inner\ndescription: d\n---\n# Inner\n"
+        );
+        assert_eq!(
+            tools
+                .read("inner", Some("some notes.md"), Some(""))
+                .unwrap(),
+            "Notes"
+        );
+    }
+
+    #[test]
+    fn a_longer_fence_is_not_closed_by_a_shorter_one() {
+        let text = "# A\n````md\n```\n## Fake\n```\n````\n## B\n";
+        assert_eq!(outline(text), "A\n  B");
+        assert!(section_of(text, "A").unwrap().contains("## Fake"));
     }
 
     #[test]
