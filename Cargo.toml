@@ -19,8 +19,8 @@ ed25519-dalek = { version = "3" }
 getrandom  = "0.4"
 globset    = "0.4"
 hmac       = "0.13"
-metrics    = "0.24"
-metrics-exporter-prometheus = { version = "0.18", default-features = false }
+metrics    = "0.25"
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
 quick-xml  = "0.42"
 # Require russh >=0.65.1 for three reasons:
 # 1. CVE-2026-68930 mitigation (SSH handshake vulnerability in 0.62.0-0.62.4)
