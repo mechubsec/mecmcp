@@ -29,6 +29,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-05
+
+### Fixed
+
+- **mecmcp-redact**: `junos::redact_text` no longer masks non-secret BFD `session`
+  text (#672): `show bfd session [detail|extensive|summary]` echoes with display
+  pipes, `N sessions, N clients`, and `Session up/down time` / `Session type:`
+  detail lines. Closed whole-line match anchored at line start with bounded
+  tokens; `Session ID: 0x..`, session keys, prompt prefixes and `| match` pipes
+  stay masked.
+
 ## [0.38.0] - 2026-12-04
 
 ### Added
