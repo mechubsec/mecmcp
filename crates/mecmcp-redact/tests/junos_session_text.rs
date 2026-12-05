@@ -30,7 +30,6 @@ const PRESERVED: &[&str] = &[
     "show bfd session extensive",
     "show bfd session detail | display xml",
     "show bfd session extensive | display json | no-more",
-    "user@srx> show bfd session",
     "2 sessions, 2 clients",
     "0 sessions, 0 clients",
     "  Session up time 00:12:34",
@@ -94,6 +93,11 @@ const MASKED: &[&str] = &[
     "Session ID: 0xabcdef0123456789",
     "Session type: hunter2hunter2",
     "Session key abcdef0123456789",
+    "password hunter2hunter2 > show bfd session",
+    "pre-shared-key s3cr3tvalue> show bfd session",
+    "user@srx> show bfd session",
+    "2 sessions, abcdef0123456789 clients",
+    "Session up time abcdef0123456789",
 ];
 
 const SECRETS: &[&str] = &[

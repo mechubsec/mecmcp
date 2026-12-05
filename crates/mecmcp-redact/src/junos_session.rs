@@ -226,12 +226,8 @@ fn is_bfd_row(line: &str) -> bool {
             && !m.contains([':', '.'])
             && is_duration_token(m);
     }
-    // command echo, optionally after a `user@host>` prompt
-    let echo = lower.find("show bfd session").filter(|at| {
-        lower
-            .get(..*at)
-            .is_some_and(|p| p.trim().is_empty() || p.trim_end().ends_with('>'))
-    });
+    // Command echo only at line start: any prefix (even `x>`) could be a secret.
+    let echo = lower.starts_with("show bfd session").then_some(0);
     if let Some(at) = echo {
         let tail = lower
             .get(at + "show bfd session".len()..)
