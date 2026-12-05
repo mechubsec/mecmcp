@@ -37,7 +37,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `list_<prefix>_skills` / `read_<prefix>_skill` with a server-chosen prefix, scope
   check and audit record built in. `read` takes an optional `section`: absent returns
   the whole file (what rustjunosmcp serves today), `""` the heading outline, a heading
-  title that heading and what is under it. Adopting it is a drop-in for rustjunosmcp apart from the new argument (#662).
+  title returns that heading and what is under it. Adopting it is a drop-in for rustjunosmcp apart
+  from the new argument (#662).
+- **mecmcp-changeset**: cross-server plan approval (#636). `plan::{PlanMember, PlanCitation,
+  plan_digest, verify_plan_membership}` digest an ordered list of per-server change sets;
+  `ChangesetCoordinator::approve_change_set_in_plan` and `_in_plan_within` approve a member
+  by citing the plan, verified against the server's own change set and signed under the new
+  keyed approval digest v8. `ApprovalRecord` gains `plan_digest` (**source break for code that
+  builds the struct by literal**). **Upgrade note:** the first plan-bound approval writes state
+  schema 10, unreadable by older binaries (rolling back needs the pre-upgrade snapshot), and
+  plan approval needs an approval digest key. Without plan approvals nothing on disk changes.
+  Design: `docs/CROSS-SERVER-PLANS.md`.
+- **mecmcp-audit**: `EvidenceRecorder::approval_with_plan` records `plan_digest` in the approval
+  record's metadata; `approval_with_identity` is unchanged.
 - **mecmcp-server**: tool-description convention (`Use for` / `NOT for` /
   `use <tool> instead`), documented in `docs/TOOL-DESCRIPTIONS.md`, with
   `check_tool_descriptions` and `assert_tool_descriptions` for a server to call

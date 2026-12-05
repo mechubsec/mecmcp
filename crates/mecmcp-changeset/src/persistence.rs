@@ -6,6 +6,7 @@ use crate::{
         compute_approval_digest_legacy, compute_approval_digest_v4, compute_approval_digest_v5,
         compute_waiver_digest, compute_waiver_digest_v3, validate_fingerprint,
         validate_principal_for_digest, verify_approval_digest_v6, verify_approval_digest_v7,
+        verify_approval_digest_v8,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -103,7 +104,7 @@ pub fn read_state_with_key(
     let on_disk: OnDiskChangesetState = serde_json::from_slice(bytes)
         .map_err(|error| PersistenceError::new(format!("invalid changeset state JSON: {error}")))?;
 
-    if !(1..=9).contains(&on_disk.version) {
+    if !(1..=10).contains(&on_disk.version) {
         return Err(PersistenceError::new(format!(
             "unsupported changeset state version {}",
             on_disk.version
@@ -320,7 +321,7 @@ pub fn validate_state_with_key(
             // fields are unauthenticated and must not be trusted. Rejected
             // before the digest branch, the same way the approver/waived
             // conflict above is.
-            if approval.digest_version != 7
+            if !matches!(approval.digest_version, 7 | 8)
                 && (approval.mechanism.is_some()
                     || approval.issuer.is_some()
                     || approval.subject.is_some())
@@ -330,6 +331,36 @@ pub fn validate_state_with_key(
                      mechanism/issuer/subject fields, which only a v7 digest binds",
                     approval.digest_version
                 )));
+            }
+
+            // `plan_digest` is bound only by a v8 digest, and a v8 record must carry one
+            // (mecmcp#636). Either mismatch is an unauthenticated or stripped field.
+            // A waiver verifies under the waiver digest, which binds no plan, so a waiver
+            // carrying either would claim a binding nothing signed.
+            if approval.approver.is_none()
+                && (approval.digest_version == 8 || approval.plan_digest.is_some())
+            {
+                return Err(PersistenceError::new(
+                    "changeset state waiver carries digest_version 8 or a plan_digest, \
+                     which only a genuine v8 approval can bind",
+                ));
+            }
+            if (approval.digest_version == 8) != approval.plan_digest.is_some() {
+                return Err(PersistenceError::new(format!(
+                    "changeset state approval carries digest_version {} but plan_digest is {}; \
+                     only a v8 digest binds a plan_digest, and every v8 record carries one",
+                    approval.digest_version,
+                    if approval.plan_digest.is_some() {
+                        "present"
+                    } else {
+                        "absent"
+                    }
+                )));
+            }
+            if let Some(plan) = &approval.plan_digest {
+                crate::digest::validate_digest(plan, "plan_digest").map_err(|error| {
+                    PersistenceError::new(format!("approval plan_digest invalid: {error}"))
+                })?;
             }
 
             // Fail closed on a downgrade: once a deployment holds an approval
@@ -343,7 +374,7 @@ pub fn validate_state_with_key(
             // same HMAC — so it satisfies this gate too.
             if approval_digest_key.is_some()
                 && approval.approver.is_some()
-                && !matches!(approval.digest_version, 6 | 7)
+                && !matches!(approval.digest_version, 6..=8)
             {
                 return Err(PersistenceError::new(format!(
                     "changeset state approval carries digest_version {} but this deployment \
@@ -459,6 +490,51 @@ pub fn validate_state_with_key(
                                 key,
                                 id,
                                 &record.digest,
+                                record
+                                    .preview
+                                    .as_ref()
+                                    .map(|preview| preview.digest.as_str()),
+                                &record.owner,
+                                approver,
+                                approval.approved_at_unix,
+                                mechanism,
+                                approver_oidc,
+                                owner_subject,
+                                &approval.digest,
+                            ) {
+                                approval.digest.clone()
+                            } else {
+                                return Err(PersistenceError::new(
+                                    "changeset state approval digest mismatch: approval evidence has been tampered with",
+                                ));
+                            }
+                        }
+                        8 => {
+                            // v7 plus the cross-server plan digest (mecmcp#636).
+                            let (Some(key), Some(plan)) =
+                                (approval_digest_key, approval.plan_digest.as_deref())
+                            else {
+                                return Err(PersistenceError::new(
+                                    "changeset state approval carries a v8 (keyed) digest but \
+                                     no approval digest key was supplied; it cannot be verified",
+                                ));
+                            };
+                            let mechanism = approval.mechanism.as_deref().unwrap_or_default();
+                            let approver_oidc = match (&approval.issuer, &approval.subject) {
+                                (Some(issuer), Some(subject)) => {
+                                    Some((issuer.as_str(), subject.as_str()))
+                                }
+                                _ => None,
+                            };
+                            let owner_subject = record
+                                .owner_subject
+                                .as_ref()
+                                .map(|s| (s.issuer.as_str(), s.subject.as_str()));
+                            if verify_approval_digest_v8(
+                                key,
+                                id,
+                                &record.digest,
+                                plan,
                                 record
                                     .preview
                                     .as_ref()
@@ -749,7 +825,17 @@ pub(crate) fn write_state(
     // Version 9 is required once a record carries `owner_verified` (mecmcp#400), a field a
     // v8 reader would reject as unknown. Content-based like every rule above it.
     let verified_proposer_needs_v9 = state.change_sets.values().any(|cs| cs.owner_verified);
-    let version = if verified_proposer_needs_v9 {
+    // Version 10 is required once an approval is signed under the v8 rule, which binds a
+    // cross-server plan digest (mecmcp#636); `ApprovalRecord::plan_digest` is a field a v9
+    // reader rejects as unknown. Content-based: a deployment that never approves a plan
+    // keeps writing exactly what it wrote before.
+    let plan_bound_approvals_need_v10 = state
+        .change_sets
+        .values()
+        .any(|cs| cs.approval.as_ref().is_some_and(|a| a.digest_version >= 8));
+    let version = if plan_bound_approvals_need_v10 {
+        10
+    } else if verified_proposer_needs_v9 {
         9
     } else if verified_approver_needs_v8 {
         8

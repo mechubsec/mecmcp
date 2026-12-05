@@ -715,6 +715,7 @@ async fn test_self_approval_via_direct_update_is_denied() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
 
     let result = coordinator
@@ -845,6 +846,7 @@ async fn test_insert_refuses_a_record_that_already_carries_approval() {
             mechanism: None,
             issuer: None,
             subject: None,
+            plan_digest: None,
         }),
         policy_signature: "policy-sig".to_owned(),
         targets: Vec::new(),

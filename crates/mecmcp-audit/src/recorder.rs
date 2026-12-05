@@ -439,15 +439,35 @@ impl EvidenceRecorder {
         decision: &str,
         identity: Option<(&str, Option<(&str, &str)>)>,
     ) {
-        let metadata = identity.map(|(mechanism, oidc)| {
-            let mut map = serde_json::Map::new();
+        self.approval_with_plan(request_id, changeset_id, approver, decision, identity, None);
+    }
+
+    /// [`approval_with_identity`](Self::approval_with_identity) that also records the
+    /// cross-server plan the approval cites (mecmcp#636), as `plan_digest` in the record's
+    /// `metadata`. The member change sets of one plan are the approval records sharing a
+    /// `plan_digest`; no cross-server writer exists. `None` adds nothing, so a record without
+    /// a plan is byte-identical to what `approval_with_identity` always wrote.
+    pub fn approval_with_plan(
+        &self,
+        request_id: &str,
+        changeset_id: &str,
+        approver: &str,
+        decision: &str,
+        identity: Option<(&str, Option<(&str, &str)>)>,
+        plan_digest: Option<&str>,
+    ) {
+        let mut map = serde_json::Map::new();
+        if let Some((mechanism, oidc)) = identity {
             map.insert("approver_mechanism".to_owned(), mechanism.into());
             if let Some((issuer, subject)) = oidc {
                 map.insert("approver_issuer".to_owned(), issuer.into());
                 map.insert("approver_subject".to_owned(), subject.into());
             }
-            serde_json::Value::Object(map)
-        });
+        }
+        if let Some(plan_digest) = plan_digest {
+            map.insert("plan_digest".to_owned(), plan_digest.into());
+        }
+        let metadata = (!map.is_empty()).then_some(serde_json::Value::Object(map));
         let context = self.context_for(changeset_id);
         self.append(EvidenceRecord::Approval(ApprovalRecord {
             request_id: request_id.to_owned(),

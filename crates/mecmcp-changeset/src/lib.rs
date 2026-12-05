@@ -16,6 +16,7 @@ pub mod digest;
 pub mod lifecycle;
 pub mod operation;
 pub mod persistence;
+pub mod plan;
 pub mod records;
 pub mod recovery;
 mod state_lock;
@@ -39,6 +40,10 @@ pub use persistence::write_state_for_test;
 pub use persistence::{
     ChangesetState, PersistenceError, read_state, read_state_with_key, validate_state,
     validate_state_with_key,
+};
+pub use plan::{
+    MAX_PLAN_MEMBERS, PLAN_DIGEST_DOMAIN, PlanCitation, PlanError, PlanMember, plan_digest,
+    verify_plan_membership,
 };
 pub use records::{
     ApprovalRecord, ChangeSetRecord, OperationRecord, OwnerSubject, PreviewError, PreviewRecord,

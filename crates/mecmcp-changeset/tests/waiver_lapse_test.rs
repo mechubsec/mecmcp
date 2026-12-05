@@ -84,6 +84,7 @@ fn waived_record(
             mechanism: None,
             issuer: None,
             subject: None,
+            plan_digest: None,
         }),
         expires_at_unix: now() + 86_400,
         operation_id: None,

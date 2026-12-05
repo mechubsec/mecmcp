@@ -88,6 +88,7 @@ fn a_v5_approval_round_trips() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     let state = round_trip(record).expect("a v5 approval must load");
     let loaded = state.change_sets.values().next().unwrap();
@@ -116,6 +117,7 @@ fn editing_the_preview_invalidates_the_approval() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
 
     // Swap the preview for different text, keeping its own digest self-consistent
@@ -155,6 +157,7 @@ fn a_v4_approval_is_never_promoted() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     let state = round_trip(record).expect("a v4 approval must still load");
     let loaded = state.change_sets.values().next().unwrap();
@@ -186,6 +189,7 @@ fn a_v4_approval_still_tolerates_a_preview_swap() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     let replacement = "RESIZE lxc/617 disk on pve3";
     record.preview = Some(PreviewRecord {
@@ -216,6 +220,7 @@ fn a_previewless_v5_approval_binds_the_absence() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     round_trip(record.clone()).expect("a previewless v5 approval must load");
 
@@ -251,6 +256,7 @@ fn an_unknown_digest_version_is_refused() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     let error = round_trip(record).expect_err("an unknown version must be refused");
     assert!(
@@ -300,6 +306,7 @@ async fn a_bound_preview_cannot_be_changed_in_process() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     coord.update_change_set(approved.clone()).await.unwrap();
 
@@ -368,6 +375,7 @@ async fn a_bound_preview_cannot_have_its_text_rewritten_under_its_own_digest() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     coord.update_change_set(approved.clone()).await.unwrap();
 
@@ -429,6 +437,7 @@ async fn a_granted_approval_cannot_be_downgraded_to_free_the_preview() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     coord.update_change_set(approved.clone()).await.unwrap();
 
@@ -449,6 +458,7 @@ async fn a_granted_approval_cannot_be_downgraded_to_free_the_preview() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     let error = coord
         .update_change_set(downgraded)
@@ -539,6 +549,7 @@ async fn a_granted_approval_cannot_be_removed_to_free_the_preview() {
         mechanism: None,
         issuer: None,
         subject: None,
+        plan_digest: None,
     });
     coord.update_change_set(approved.clone()).await.unwrap();
 
