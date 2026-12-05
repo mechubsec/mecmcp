@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-04
+
 ### Added
 
 - **mecmcp-server**: skill serving behind the new `skills` feature (off by default; it
@@ -54,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `use <tool> instead`), documented in `docs/TOOL-DESCRIPTIONS.md`, with
   `check_tool_descriptions` and `assert_tool_descriptions` for a server to call
   over its tool list (opt-in by tool name) (#663).
+
+### Changed
+
+- **deps**: `metrics` 0.25 with `metrics-exporter-prometheus` 0.19 (they move as a pair).
 
 ### Fixed
 
