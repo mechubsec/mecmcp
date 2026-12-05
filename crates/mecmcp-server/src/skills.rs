@@ -247,7 +247,7 @@ impl SkillTools {
                 CallToolResult::success(vec![ContentBlock::text(text)])
             }
             Err(error) => {
-                audit.fail(&error);
+                audit.fail(audit_message(&error));
                 let code = match error {
                     SkillReadError::Invalid(_) => ToolErrorCode::InvalidArgument,
                     SkillReadError::NotFound(_) => ToolErrorCode::NotFound,
@@ -255,6 +255,15 @@ impl SkillTools {
                 tool_error_coded(code, error)
             }
         }
+    }
+}
+
+/// Fixed audit text for a failed read: the error itself echoes the caller's
+/// name, path and section, which must not reach the audit record.
+fn audit_message(error: &SkillReadError) -> &'static str {
+    match error {
+        SkillReadError::Invalid(_) => "invalid skill read request",
+        SkillReadError::NotFound(_) => "skill file or section not found",
     }
 }
 
@@ -507,6 +516,19 @@ mod tests {
             matches!(&error, SkillReadError::NotFound(m) if m.contains("Usage")),
             "{error}"
         );
+    }
+
+    #[test]
+    fn audit_message_never_echoes_caller_input() {
+        let (_dir, tools) = tools();
+        let secret = "s3cret-token-xyz";
+        for error in [
+            tools.read("demo", None, Some(secret)).unwrap_err(),
+            tools.read("demo", Some(secret), None).unwrap_err(),
+        ] {
+            assert!(error.to_string().contains(secret), "premise: {error}");
+            assert!(!audit_message(&error).contains(secret));
+        }
     }
 
     #[test]
