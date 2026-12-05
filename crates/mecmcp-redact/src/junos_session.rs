@@ -99,7 +99,7 @@ pub(crate) fn scan_preserving_sessions(input: &str, scan: impl Fn(&str) -> Strin
     for line in input.split_inclusive('\n') {
         let content = line.trim_end_matches(['\n', '\r']);
         let (content, ending) = line.split_at(content.len());
-        if is_counter_row(content) {
+        if is_counter_row(content) || is_bfd_row(content) {
             // Leading whitespace stays visible so the generic scan's
             // indentation-based carry (YAML blocks) still sees this line.
             let (indent, row) = content.split_at(content.len() - content.trim_start().len());
@@ -180,6 +180,77 @@ fn is_counter_row(line: &str) -> bool {
         .collect::<Vec<_>>()
         .join("-");
     words.peek().is_some() && is_session_config_name(&label) && words.all(is_inert_session_value)
+}
+
+/// Pipe words allowed after a `show bfd session` echo; any other pipe
+/// (`| match <text>`) could carry a secret and fails closed.
+const BFD_ECHO_WORDS: &[&str] = &[
+    "detail",
+    "extensive",
+    "summary",
+    "display",
+    "xml",
+    "json",
+    "set",
+    "no-more",
+];
+
+/// Words allowed in a `Session type:` value (`Single hop BFD`, `Multi hop BFD`).
+const BFD_TYPE_WORDS: &[&str] = &["single", "multi", "multihop", "hop", "bfd"];
+
+/// A duration/number token: digits with `:`/`.` separators and at most one
+/// trailing unit letter (`00:12:34`, `1d`, `3.000`).
+fn is_duration_token(token: &str) -> bool {
+    let body = token.trim_end_matches(',');
+    let body = body
+        .strip_suffix(['d', 'h', 'm', 's', 'w', 'y'])
+        .unwrap_or(body);
+    body.len() <= 12
+        && body.starts_with(|c: char| c.is_ascii_digit())
+        && body
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == ':' || c == '.')
+}
+
+/// A closed set of non-secret BFD `show bfd session` text (mecmcp#672): the
+/// command echo with display pipes, the `N sessions, N clients` summary and
+/// the `Session up/down time` / `Session type` detail lines. Whole-line match
+/// over closed vocabularies; a session id (`Session ID: 0x..`), key or any
+/// other word fails closed.
+fn is_bfd_row(line: &str) -> bool {
+    let lower = line.trim().to_ascii_lowercase();
+    let tokens: Vec<&str> = lower.split_whitespace().collect();
+    // `N sessions, N clients`
+    if let [n, "sessions,", m, "clients"] = tokens.as_slice() {
+        return is_duration_token(n)
+            && !n.contains([':', '.'])
+            && !m.contains([':', '.'])
+            && is_duration_token(m);
+    }
+    // Command echo only at line start: any prefix (even `x>`) could be a secret.
+    let echo = lower.starts_with("show bfd session").then_some(0);
+    if let Some(at) = echo {
+        let tail = lower
+            .get(at + "show bfd session".len()..)
+            .unwrap_or_default();
+        return tail
+            .split(|c: char| c.is_whitespace() || c == '|')
+            .filter(|w| !w.is_empty())
+            .all(|w| BFD_ECHO_WORDS.contains(&w));
+    }
+    // `Session up time <dur>[, previous down time <dur>]` and the down variant
+    match tokens.as_slice() {
+        ["session", "type:", words @ ..] => {
+            !words.is_empty() && words.iter().all(|w| BFD_TYPE_WORDS.contains(w))
+        }
+        ["session", "up" | "down", "time", rest @ ..] => {
+            rest.last().is_some_and(|w| is_duration_token(w))
+                && rest.iter().all(|w| {
+                    is_duration_token(w) || matches!(*w, "previous" | "up" | "down" | "time")
+                })
+        }
+        _ => false,
+    }
 }
 
 /// True when the rest of the line holds only `{}|`, known non-secret keywords,
