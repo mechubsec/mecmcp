@@ -98,6 +98,8 @@ const MASKED: &[&str] = &[
     "user@srx> show bfd session",
     "2 sessions, abcdef0123456789 clients",
     "Session up time abcdef0123456789",
+    "Session up time 12345678901234567890123456789012",
+    "2 sessions, 12345678901234567890123456789012 clients",
 ];
 
 const SECRETS: &[&str] = &[

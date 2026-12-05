@@ -205,7 +205,8 @@ fn is_duration_token(token: &str) -> bool {
     let body = body
         .strip_suffix(['d', 'h', 'm', 's', 'w', 'y'])
         .unwrap_or(body);
-    body.starts_with(|c: char| c.is_ascii_digit())
+    body.len() <= 12
+        && body.starts_with(|c: char| c.is_ascii_digit())
         && body
             .chars()
             .all(|c| c.is_ascii_digit() || c == ':' || c == '.')
