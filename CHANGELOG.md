@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **mecmcp-server**: skills `read` no longer copies the caller-supplied name, path or
+  section into the audit error field (#675); failures record a fixed message.
+
 ## [0.38.1] - 2026-12-05
 
 ### Fixed
