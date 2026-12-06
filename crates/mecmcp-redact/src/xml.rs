@@ -64,7 +64,7 @@ pub fn redact(input: &str) -> Result<String, RedactError> {
 pub(crate) fn redact_with(
     input: &str,
     extra_exact_elem: &dyn Fn(&str) -> bool,
-    exempt_elem: &dyn Fn(&str) -> bool,
+    exempt_elem: &dyn Fn(&Waiver<'_>) -> bool,
     scan: &dyn Fn(&str) -> String,
 ) -> Result<String, RedactError> {
     redact_impl(
@@ -105,7 +105,7 @@ pub(crate) fn redact_with_profile(
 fn redact_impl(
     input: &str,
     extra_exact_elem: &dyn Fn(&str) -> bool,
-    exempt_elem: &dyn Fn(&str) -> bool,
+    exempt_elem: &dyn Fn(&Waiver<'_>) -> bool,
     opts: Opts,
     scan: &dyn Fn(&str) -> String,
     markup_scan: Option<&dyn Fn(&str) -> String>,
@@ -338,15 +338,16 @@ pub(crate) fn validate(input: &str) -> Result<(), RedactError> {
 /// [`crate::profile::Profile::with_bgp_route_communities`] and
 /// [`crate::profile::Profile::with_session_config_values`].
 ///
-/// `exempt_elem` is the Junos keyword waiver (see [`redact_with`]): an
-/// exempt name does not make an empty or numeric value secret. It does not
+/// `exempt_elem` is the Junos keyword waiver (see [`redact_with`]): it may
+/// waive one denylisted ancestor for a value it judges benign. It does not
 /// replace the profile session flag, which uses [`is_inert_session_value`]'s
 /// 12-digit bound and stays off unless the profile opts in.
 fn any_ancestor_secret(
     tag_stack: &[Vec<u8>],
+    attr: Option<&str>,
     value: &str,
     extra_exact_elem: &dyn Fn(&str) -> bool,
-    exempt_elem: &dyn Fn(&str) -> bool,
+    exempt_elem: &dyn Fn(&Waiver<'_>) -> bool,
     opts: Opts,
 ) -> bool {
     tag_stack.iter().enumerate().any(|(i, name)| {
@@ -366,7 +367,16 @@ fn any_ancestor_secret(
         // Value-aware waiver: an exempt element name (a closed vendor
         // keyword) does not make an empty or numeric value secret, but any
         // other text under it still is.
-        if exempt_elem(&name) && is_benign_value(value) {
+        let innermost = tag_stack
+            .last()
+            .map(|n| String::from_utf8_lossy(n).into_owned())
+            .unwrap_or_default();
+        if exempt_elem(&Waiver {
+            ancestor: &name,
+            innermost: &innermost,
+            attr,
+            value,
+        }) {
             return false;
         }
         !(opts.bgp_route_communities && is_bgp_route_community_ancestor(tag_stack, i, value))
@@ -375,9 +385,19 @@ fn any_ancestor_secret(
 
 /// Whether `value` carries no secret-bearing content on its own: empty or
 /// whitespace, or ASCII digits only (a counter or limit).
-fn is_benign_value(value: &str) -> bool {
+pub(crate) fn is_benign_value(value: &str) -> bool {
     let v = value.trim();
     v.is_empty() || v.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// What an exempt-element waiver judges: one denylisted `ancestor` of the
+/// `innermost` open element, for either its text (`attr` is `None`) or the
+/// value of attribute `attr` (qualified name, prefix included).
+pub(crate) struct Waiver<'a> {
+    pub ancestor: &'a str,
+    pub innermost: &'a str,
+    pub attr: Option<&'a str>,
+    pub value: &'a str,
 }
 
 /// Whether the denylisted ancestor at `tag_stack[i]` is a BGP route-community
@@ -421,7 +441,7 @@ fn redact_attributes<'a>(
     start: &BytesStart<'a>,
     tag_stack: &[Vec<u8>],
     extra_exact_elem: &dyn Fn(&str) -> bool,
-    exempt_elem: &dyn Fn(&str) -> bool,
+    exempt_elem: &dyn Fn(&Waiver<'_>) -> bool,
     opts: Opts,
     markup_scan: Option<&dyn Fn(&str) -> String>,
 ) -> Result<BytesStart<'a>, RedactError> {
@@ -429,12 +449,19 @@ fn redact_attributes<'a>(
     for attr in start.attributes() {
         let attr = attr.map_err(|e| RedactError::InvalidXml(e.to_string()))?;
         let key = String::from_utf8_lossy(local_name(attr.key).as_slice()).into_owned();
+        let qualified = String::from_utf8_lossy(attr.key.as_ref().as_bytes()).into_owned();
         let value = attr
             .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|e| RedactError::InvalidXml(e.to_string()))?
             .into_owned();
-        let ancestor_is_secret =
-            any_ancestor_secret(tag_stack, &value, extra_exact_elem, exempt_elem, opts);
+        let ancestor_is_secret = any_ancestor_secret(
+            tag_stack,
+            Some(&qualified),
+            &value,
+            extra_exact_elem,
+            exempt_elem,
+            opts,
+        );
         let redacted_value = if ancestor_is_secret
             || is_denylisted_key(&key)
             || extra_exact_elem(&key)
@@ -509,7 +536,7 @@ fn flush_text_run(
     text_run: &mut CharRun,
     tag_stack: &[Vec<u8>],
     extra_exact_elem: &dyn Fn(&str) -> bool,
-    exempt_elem: &dyn Fn(&str) -> bool,
+    exempt_elem: &dyn Fn(&Waiver<'_>) -> bool,
     opts: Opts,
     scan: &dyn Fn(&str) -> String,
 ) -> Result<(), RedactError> {
@@ -521,7 +548,7 @@ fn flush_text_run(
     let joined = &run.joined;
     let body = if run.piece_is_secret
         || looks_like_secret_value(joined)
-        || any_ancestor_secret(tag_stack, joined, extra_exact_elem, exempt_elem, opts)
+        || any_ancestor_secret(tag_stack, None, joined, extra_exact_elem, exempt_elem, opts)
     {
         String::from_utf8_lossy(PLACEHOLDER).into_owned()
     } else {

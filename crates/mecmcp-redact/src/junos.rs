@@ -140,7 +140,10 @@ pub fn redact_xml(input: &str) -> Result<String, RedactError> {
     xml::redact_with(
         input,
         &is_extra_secret_element,
-        &is_session_keyword_element,
+        &|w| {
+            (is_session_keyword_element(w.ancestor) && xml::is_benign_value(w.value))
+                || crate::junos_session::bfd_xml_waives(w)
+        },
         &scan_junos_text,
     )
 }
