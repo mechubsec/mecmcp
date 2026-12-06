@@ -29,6 +29,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **mecmcp-redact**: the Junos paths (`junos::redact_text`, `redact_xml`, XML
+  strings and keys in `redact_json_value`) no longer mask every element whose name
+  contains `session` (#681), so `show security flow session [extensive|summary] |
+  display xml` is readable. The shared `session` substring entry guarded session
+  secrets (`session_id`, `session-token`, cookies); the Junos paths now keep a
+  name denylisted only when it is a secret form (`session-token`, `-key`,
+  `-secret`, `-cookie`, `-ticket`, `-hash`, `-password`, ...), any other
+  name not known to hold text (digits, durations or empty only), and only the known
+  operational names (`flow-session`, `session-state`, `bfd-session`, ...) may carry
+  free text, and not a secret-shaped one. This replaces
+  #679's closed BFD element list, which is removed; its fixtures remain as regression
+  tests. The generic (non-Junos) denylist is unchanged. Behaviour change: a
+  numeric `session-id` now passes on the Junos paths; a text one is still masked.
+
 ## [0.38.3] - 2026-12-06
 
 ### Fixed

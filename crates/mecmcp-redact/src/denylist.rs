@@ -180,6 +180,162 @@ pub(crate) fn is_inert_session_value(value: &str) -> bool {
     v.is_empty() || (v.len() <= 12 && v.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// What a Junos `session` element name earns from the shared denylist's
+/// `session` substring entry (mecmcp#681). Junos reply and config vocabulary
+/// is full of non-secret names built on `session` (`flow-session`,
+/// `session-identifier`, `bfd-session`, `limit-session`), so the Junos paths
+/// narrow the substring match to the secret *forms* instead.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SessionWaiver {
+    /// Stays denylisted: not a `session` name, or a secret form.
+    Never,
+    /// Any `session` name not known to hold text (`session-id`, counters,
+    /// keywords, unrecognised names): waived for an empty value or digits
+    /// with `.`/`:` separators (counters, durations) only.
+    IfBenign,
+    /// A known operational name ([`SESSION_TEXT_ELEMENTS`]): waived for any
+    /// value that is not secret-shaped.
+    IfPlain,
+}
+
+/// Name tokens that make a `session-<word>` name secret material whatever its
+/// value (`session-token`, `session-key`, `session-secret`, ...).
+const SESSION_SECRET_WORDS: &[&str] = &[
+    "token",
+    "key",
+    "secret",
+    "cookie",
+    "ticket",
+    "hash",
+    "password",
+    "passwd",
+    "pwd",
+    "credential",
+    "credentials",
+    "psk",
+    "sid",
+    "bearer",
+    "jwt",
+];
+
+/// Known Junos operational `session` element names (flow, BFD and tunnel
+/// reply trees) whose text is descriptive: containers, states, flags, peer
+/// addresses, interface and key-chain *names*. Only these may carry free text;
+/// any other `session` name fails closed to digits/durations only.
+const SESSION_TEXT_ELEMENTS: &[&str] = &[
+    "flow-session",
+    "flow-session-information",
+    "flow-session-summary-information",
+    "flow-session-state-information",
+    "security-profile-flow-session-information",
+    "flow-cp-session",
+    "tunnel-session",
+    "bfd-session",
+    "bfd-session-information",
+    "session-state",
+    "session-type",
+    "session-flag",
+    "session-mask",
+    "session-mams-name",
+    "session-authentication",
+    "session-svc-set",
+    "session-neighbor",
+    "session-interface",
+    "session-keychain",
+    "session-algorithm",
+];
+
+/// Split `name` into lowercase words on any non-alphanumeric byte and on
+/// camelCase boundaries (`sessionId` -> `session`, `id`).
+fn name_tokens(name: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut word = String::new();
+    let mut previous_lower = false;
+    for c in name.chars() {
+        if !c.is_ascii_alphanumeric() {
+            if !word.is_empty() {
+                tokens.push(std::mem::take(&mut word));
+            }
+            previous_lower = false;
+            continue;
+        }
+        if c.is_ascii_uppercase() && previous_lower && !word.is_empty() {
+            tokens.push(std::mem::take(&mut word));
+        }
+        previous_lower = c.is_ascii_lowercase();
+        word.push(c.to_ascii_lowercase());
+    }
+    if !word.is_empty() {
+        tokens.push(word);
+    }
+    tokens
+}
+
+/// Classify a Junos element or key `name` against the `session` denylist
+/// entries. A name is only eligible when `session`/`sessions` is a whole
+/// word of it and no other denylist term matches it; `jsessionid`,
+/// `session-secret`, `session-community` and the like stay [`Never`]
+/// (`SessionWaiver::Never`).
+pub(crate) fn session_waiver(name: &str) -> SessionWaiver {
+    let tokens = name_tokens(name);
+    if !tokens.iter().any(|t| t == "session" || t == "sessions") {
+        return SessionWaiver::Never;
+    }
+    let normalized = normalize(name);
+    let other_term = DENYLISTED_KEYS
+        .iter()
+        .any(|term| !term.starts_with("session") && normalized.contains(term));
+    if other_term
+        || tokens
+            .iter()
+            .any(|t| SESSION_SECRET_WORDS.contains(&t.as_str()))
+    {
+        return SessionWaiver::Never;
+    }
+    // Fail closed: free text only for the known operational names.
+    if SESSION_TEXT_ELEMENTS.contains(&name) {
+        SessionWaiver::IfPlain
+    } else {
+        SessionWaiver::IfBenign
+    }
+}
+
+/// Whether `value` carries no secret shape: no alphanumeric run of 8 or more
+/// characters that mixes letters and digits (`hunter2hunter2`, a hex or
+/// base64 blob; `0x` plus up to 8 hex digits is a Junos flag word) and none
+/// longer than 24 characters.
+fn is_plain_value(value: &str) -> bool {
+    value
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .all(|run| {
+            if run.len() > 24 {
+                return false;
+            }
+            let flag_word = run
+                .strip_prefix("0x")
+                .is_some_and(|hex| hex.len() <= 8 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
+            let mixed = run.bytes().any(|b| b.is_ascii_digit())
+                && run.bytes().any(|b| b.is_ascii_alphabetic());
+            run.len() < 8 || flag_word || !mixed
+        })
+}
+
+impl SessionWaiver {
+    /// Whether this waiver lets `value` through.
+    pub(crate) fn waives(self, value: &str) -> bool {
+        match self {
+            SessionWaiver::Never => false,
+            SessionWaiver::IfBenign => {
+                let v = value.trim();
+                let body = v.strip_suffix(['d', 'h', 'm', 's', 'w', 'y']).unwrap_or(v);
+                body.bytes()
+                    .all(|b| b.is_ascii_digit() || b == b'.' || b == b':')
+            }
+            SessionWaiver::IfPlain => is_plain_value(value),
+        }
+    }
+}
+
 /// Whether `key` is the BGP configuration scope that [`is_bgp_community_field`]
 /// looks for among a value's ancestors.
 #[must_use]
@@ -553,5 +709,43 @@ mod tests {
 
         // Only the "keys" field name itself is eligible.
         assert!(!is_wep_keys_field("key_ids", Some("auth"), Some("wep")));
+    }
+
+    #[test]
+    fn session_waiver_narrows_the_substring_to_secret_forms() {
+        use SessionWaiver::{IfBenign, IfPlain, Never};
+        for (name, want) in [
+            ("flow-session", IfPlain),
+            ("session-identifier", IfBenign),
+            ("foo-session-bar", IfBenign),
+            ("session-state", IfPlain),
+            ("bfd-session", IfPlain),
+            ("session-keychain", IfPlain),
+            ("session-id", IfBenign),
+            ("dcp-session-id", IfBenign),
+            ("sessionId", IfBenign),
+            ("sessions", IfBenign),
+            ("limit-session", IfBenign),
+            ("session-token", Never),
+            ("session-key", Never),
+            ("sessionSecret", Never),
+            ("session-cookie", Never),
+            ("jsessionid", Never),
+            ("sessionid", Never),
+            ("session-community", Never),
+            ("password", Never),
+        ] {
+            assert_eq!(session_waiver(name), want, "{name}");
+        }
+        assert!(IfPlain.waives("self-traffic-policy/1"));
+        assert!(IfPlain.waives("0x40000000"));
+        assert!(!IfPlain.waives("hunter2hunter2"));
+        assert!(!IfPlain.waives("abcdef0123456789"));
+        assert!(
+            IfBenign.waives("176713")
+                && IfBenign.waives("3.000")
+                && IfBenign.waives("1d")
+                && !IfBenign.waives("abc")
+        );
     }
 }

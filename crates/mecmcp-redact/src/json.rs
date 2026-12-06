@@ -8,8 +8,9 @@
 //! guarantee the way an allowlist projection is.
 
 use crate::denylist::{
-    is_bgp_community_field, is_bgp_community_tag, is_bgp_scope_key, is_denylisted_key,
-    is_inert_session_value, is_session_config_name, is_wep_keys_field, normalize,
+    SessionWaiver, is_bgp_community_field, is_bgp_community_tag, is_bgp_scope_key,
+    is_denylisted_key, is_inert_session_value, is_session_config_name, is_wep_keys_field,
+    normalize,
 };
 use crate::profile::Opts;
 use crate::shape::looks_like_secret_value;
@@ -25,7 +26,7 @@ pub fn redact(value: &mut Value) {
         false,
         &[],
         Opts::NONE,
-        &|_| false,
+        &|_| SessionWaiver::Never,
         &|_| false,
         &crate::text::redact,
     );
@@ -47,7 +48,7 @@ pub(crate) fn redact_with_exemptions(value: &mut Value, exempt: &[&str], opts: O
         false,
         exempt,
         opts,
-        &|_| false,
+        &|_| SessionWaiver::Never,
         &|_| false,
         &crate::text::redact,
     );
@@ -66,7 +67,7 @@ pub(crate) fn redact_with_exemptions(value: &mut Value, exempt: &[&str], opts: O
 /// the Junos path's closed keyword set and keeps benign siblings.
 pub(crate) fn redact_with_waiver(
     value: &mut Value,
-    waive: &dyn Fn(&str) -> bool,
+    waive: &dyn Fn(&str) -> SessionWaiver,
     extra_secret: &dyn Fn(&str) -> bool,
     scan: &dyn Fn(&str) -> String,
 ) {
@@ -82,24 +83,14 @@ pub(crate) fn redact_with_waiver(
     );
 }
 
-/// Scalar with no secret-bearing content of its own: a counter or limit.
-fn is_benign_scalar(value: &Value) -> bool {
+/// Mask every scalar leaf under `value` that `waiver` does not accept.
+/// Numbers, booleans and null carry no text and always survive.
+fn mask_unwaived(value: &mut Value, waiver: SessionWaiver) {
     match value {
-        Value::Null | Value::Bool(_) | Value::Number(_) => true,
-        Value::String(s) => {
-            let v = s.trim();
-            v.is_empty() || v.bytes().all(|b| b.is_ascii_digit())
-        }
-        Value::Array(_) | Value::Object(_) => false,
-    }
-}
-
-/// Mask every scalar leaf under `value` that is not benign.
-fn mask_non_benign(value: &mut Value) {
-    match value {
-        Value::Object(map) => map.values_mut().for_each(mask_non_benign),
-        Value::Array(items) => items.iter_mut().for_each(mask_non_benign),
-        leaf if is_benign_scalar(leaf) => {}
+        Value::Object(map) => map.values_mut().for_each(|v| mask_unwaived(v, waiver)),
+        Value::Array(items) => items.iter_mut().for_each(|v| mask_unwaived(v, waiver)),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        Value::String(text) if waiver.waives(text) => {}
         leaf => *leaf = Value::String(PLACEHOLDER.to_string()),
     }
 }
@@ -172,7 +163,7 @@ fn redact_inner(
     under_bgp: bool,
     exempt: &[&str],
     opts: Opts,
-    waive: &dyn Fn(&str) -> bool,
+    waive: &dyn Fn(&str) -> SessionWaiver,
     extra_secret: &dyn Fn(&str) -> bool,
     scan: &dyn Fn(&str) -> String,
 ) {
@@ -210,7 +201,7 @@ fn redact_inner(
                     if session_fail_closed {
                         *v = redact_leaf(v);
                     } else if is_secret
-                        && waive(key)
+                        && waive(key) != SessionWaiver::Never
                         && !is_wep_keys_field(key, parent_key, sibling_type.as_deref())
                     {
                         redact_inner(
@@ -223,7 +214,7 @@ fn redact_inner(
                             extra_secret,
                             scan,
                         );
-                        mask_non_benign(v);
+                        mask_unwaived(v, waive(key));
                     } else if is_secret {
                         *v = redact_leaf(v);
                     } else {
