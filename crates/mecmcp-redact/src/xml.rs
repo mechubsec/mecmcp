@@ -392,7 +392,7 @@ pub(crate) fn is_benign_value(value: &str) -> bool {
 
 /// What an exempt-element waiver judges: one denylisted `ancestor` of the
 /// `innermost` open element, for either its text (`attr` is `None`) or the
-/// value of attribute `attr` (local name).
+/// value of attribute `attr` (qualified name, prefix included).
 pub(crate) struct Waiver<'a> {
     pub ancestor: &'a str,
     pub innermost: &'a str,
@@ -449,6 +449,7 @@ fn redact_attributes<'a>(
     for attr in start.attributes() {
         let attr = attr.map_err(|e| RedactError::InvalidXml(e.to_string()))?;
         let key = String::from_utf8_lossy(local_name(attr.key).as_slice()).into_owned();
+        let qualified = String::from_utf8_lossy(attr.key.as_ref().as_bytes()).into_owned();
         let value = attr
             .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|e| RedactError::InvalidXml(e.to_string()))?

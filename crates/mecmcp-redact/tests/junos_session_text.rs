@@ -309,6 +309,21 @@ fn bfd_xml_secrets_stay_masked() {
             assert!(!out.contains(SECRET), "{bad} -> {out}");
         }
     }
+    for bad_attr in [
+        r#"<bfd-session style="hunter2hunter2"></bfd-session>"#,
+        r#"<bfd-session x:style="hunter2hunter2"></bfd-session>"#,
+        r#"<bfd-session junos:style="hunter2hunter2"></bfd-session>"#,
+    ] {
+        let xml = format!("<r xmlns:junos=\"u\" xmlns:x=\"v\">{bad_attr}</r>");
+        let mut value = json!({ "output": xml });
+        redact_json_value(&mut value);
+        for out in [
+            mecmcp_redact::junos::redact_xml(&xml).expect("well-formed xml"),
+            value["output"].to_string(),
+        ] {
+            assert!(!out.contains("hunter2hunter2"), "{bad_attr} -> {out}");
+        }
+    }
     let attr = BFD_XML_EMPTY.replace("junos:style=\"detail\"", "password=\"hunter2hunter2\"");
     assert!(
         !mecmcp_redact::junos::redact_xml(&attr)

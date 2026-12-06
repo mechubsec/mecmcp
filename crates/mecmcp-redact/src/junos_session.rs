@@ -316,7 +316,10 @@ fn is_bfd_xml_value(kind: BfdXmlValue, value: &str) -> bool {
 }
 
 fn is_junos_style_value(value: &str) -> bool {
-    (1..=16).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_lowercase())
+    matches!(
+        value,
+        "detail" | "extensive" | "brief" | "terse" | "summary" | "normal"
+    )
 }
 
 /// `http://xml.juniper.net/junos/<version>/junos`.
@@ -361,8 +364,8 @@ pub(crate) fn bfd_xml_waives(waiver: &crate::xml::Waiver<'_>) -> bool {
     if BFD_XML_CONTAINERS.contains(&waiver.innermost) {
         return match waiver.attr {
             None => waiver.value.trim().is_empty(),
-            Some("junos") => is_junos_namespace_url(waiver.value),
-            Some("style") => is_junos_style_value(waiver.value),
+            Some("xmlns:junos") => is_junos_namespace_url(waiver.value),
+            Some("junos:style") => is_junos_style_value(waiver.value),
             Some(_) => false,
         };
     }
