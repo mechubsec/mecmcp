@@ -29,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.3] - 2026-12-06
+
+### Fixed
+
+- **mecmcp-redact**: `junos::redact_text`, `redact_xml` and XML strings in
+  `redact_json_value` no longer mask non-secret BFD `| display xml` output (#678):
+  the `bfd-session-information` / `bfd-session` containers (only `xmlns:junos` and
+  a closed `junos:style` attribute) and known leaf elements (`sessions`, `clients`,
+  `session-neighbor`, `session-state`, `session-interface`, rates, intervals,
+  `session-type`) whose value fits its shape. Unknown elements, other attributes
+  and unfit values stay masked.
+
 ## [0.38.2] - 2026-12-05
 
 ### Security
