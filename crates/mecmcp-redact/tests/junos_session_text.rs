@@ -37,6 +37,22 @@ const PRESERVED: &[&str] = &[
     " Session up time 00:12:34, previous down time 00:00:10",
     " Session type: Single hop BFD",
     " Session type: Multi hop BFD",
+    r#"<bfd-session-information xmlns:junos="http://xml.juniper.net/junos/26.2R1.7/junos" junos:style="detail">"#,
+    "<sessions>0</sessions>",
+    "<clients>0</clients>",
+    "<cumulative-transmission-rate>0.0</cumulative-transmission-rate>",
+    "</bfd-session-information>",
+    r#"<bfd-session junos:style="detail">"#,
+    "  <session-neighbor>10.0.0.2</session-neighbor>",
+    "<session-neighbor>2001:db8::2</session-neighbor>",
+    "<session-state>Up</session-state>",
+    "<session-interface>ge-0/0/1.0</session-interface>",
+    "<session-interface>st0.1</session-interface>",
+    "<session-detection-time>3.000</session-detection-time>",
+    "<session-transmission-interval>1.000</session-transmission-interval>",
+    "<session-adaptive-multiplier>3</session-adaptive-multiplier>",
+    "<session-type>Single hop BFD</session-type>",
+    "</bfd-session>",
     "then log session-init",
     "then log session-close",
     "limit-session source-ip-based 100",
@@ -97,6 +113,19 @@ const MASKED: &[&str] = &[
     "pre-shared-key s3cr3tvalue> show bfd session",
     "user@srx> show bfd session",
     "2 sessions, abcdef0123456789 clients",
+    "<sessions>hunter2hunter2</sessions>",
+    "<sessions>abcdef0123456789</sessions>",
+    "<session-interface>abcdef0123456789</session-interface>",
+    "<session-neighbor>abcdef0123456789</session-neighbor>",
+    "<session-state>hunter2hunter2</session-state>",
+    "<session-type>hunter2hunter2</session-type>",
+    "<session-id>abcdef0123456789</session-id>",
+    "<session-key>abcdef0123456789</session-key>",
+    "<flow-session>abcdef0123456789</flow-session>",
+    "<password-policy>hunter2hunter2</password-policy>",
+    r#"<bfd-session-information password="hunter2hunter2">"#,
+    r#"<bfd-session junos:style="detail" secret="hunter2hunter2">"#,
+    "<bfd-session-information>hunter2hunter2",
     "Session up time abcdef0123456789",
     "Session up time 12345678901234567890123456789012",
     "2 sessions, 12345678901234567890123456789012 clients",
@@ -217,4 +246,74 @@ fn many_markers_with_large_crafted_input_stay_fast() {
     let with_stem = format!("JMCPKEEP{}\n{}", "X".repeat(200_000), line.repeat(5_000));
     let _ = redact_text(&with_stem);
     assert!(start.elapsed().as_secs() < 20);
+}
+
+const BFD_XML_EMPTY: &str = r#"<bfd-session-information xmlns:junos="http://xml.juniper.net/junos/26.2R1.7/junos" junos:style="detail">
+<sessions>0</sessions>
+<clients>0</clients>
+<cumulative-transmission-rate>0.0</cumulative-transmission-rate>
+<cumulative-reception-rate>0.0</cumulative-reception-rate>
+</bfd-session-information>"#;
+
+const BFD_XML_SESSION: &str = r#"<bfd-session-information xmlns:junos="http://xml.juniper.net/junos/26.2R1.7/junos" junos:style="detail">
+<sessions>1</sessions>
+<clients>1</clients>
+<bfd-session junos:style="detail">
+<session-neighbor>10.0.0.2</session-neighbor>
+<session-state>Up</session-state>
+<session-interface>ge-0/0/1.0</session-interface>
+<session-detection-time>3.000</session-detection-time>
+<session-transmission-interval>1.000</session-transmission-interval>
+<session-adaptive-multiplier>3</session-adaptive-multiplier>
+<session-type>Single hop BFD</session-type>
+</bfd-session>
+</bfd-session-information>"#;
+
+/// `show bfd session [detail] | display xml` (mecmcp#678): untouched as text,
+/// as an XML document and as an XML string inside JSON.
+#[test]
+fn bfd_xml_survives_as_text_xml_and_json() {
+    for xml in [BFD_XML_EMPTY, BFD_XML_SESSION] {
+        assert_eq!(redact_text(xml), xml, "text over-masked");
+        assert_eq!(
+            mecmcp_redact::junos::redact_xml(xml).expect("well-formed xml"),
+            xml
+        );
+        let mut value = json!({ "output": xml });
+        redact_json_value(&mut value);
+        assert_eq!(value["output"], xml, "json over-masked");
+    }
+}
+
+/// A secret in a BFD element, an unknown child or an extra attribute stays
+/// masked on every path, and so does the rest of the document's secrets.
+#[test]
+fn bfd_xml_secrets_stay_masked() {
+    for bad in [
+        "<session-state>hunter2hunter2</session-state>",
+        "<sessions>hunter2hunter2</sessions>",
+        "<session-interface>abcdef0123456789</session-interface>",
+        "<session-key>hunter2hunter2</session-key>",
+        "<session-id>hunter2hunter2</session-id>",
+        "<authentication-key>hunter2hunter2</authentication-key>",
+    ] {
+        let xml = BFD_XML_SESSION.replace("<session-type>Single hop BFD</session-type>", bad);
+        let mut value = json!({ "output": xml });
+        redact_json_value(&mut value);
+        for out in [
+            redact_text(&xml),
+            mecmcp_redact::junos::redact_xml(&xml).expect("well-formed xml"),
+            value["output"].to_string(),
+        ] {
+            assert!(!out.contains("hunter2hunter2"), "{bad} -> {out}");
+            assert!(!out.contains(SECRET), "{bad} -> {out}");
+        }
+    }
+    let attr = BFD_XML_EMPTY.replace("junos:style=\"detail\"", "password=\"hunter2hunter2\"");
+    assert!(
+        !mecmcp_redact::junos::redact_xml(&attr)
+            .expect("well-formed xml")
+            .contains("hunter2hunter2")
+    );
+    assert!(!redact_text(&attr).contains("hunter2hunter2"));
 }

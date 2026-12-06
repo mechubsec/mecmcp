@@ -99,7 +99,7 @@ pub(crate) fn scan_preserving_sessions(input: &str, scan: impl Fn(&str) -> Strin
     for line in input.split_inclusive('\n') {
         let content = line.trim_end_matches(['\n', '\r']);
         let (content, ending) = line.split_at(content.len());
-        if is_counter_row(content) || is_bfd_row(content) {
+        if is_counter_row(content) || is_bfd_row(content) || is_bfd_xml_row(content) {
             // Leading whitespace stays visible so the generic scan's
             // indentation-based carry (YAML blocks) still sees this line.
             let (indent, row) = content.split_at(content.len() - content.trim_start().len());
@@ -251,6 +251,155 @@ fn is_bfd_row(line: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// BFD XML containers (`show bfd session [detail] | display xml`): only the
+/// Junos `xmlns:junos` / `junos:style` attributes are accepted on them.
+const BFD_XML_CONTAINERS: &[&str] = &["bfd-session-information", "bfd-session"];
+
+/// Value shapes for BFD XML leaf elements (mecmcp#678).
+#[derive(Clone, Copy)]
+enum BfdXmlValue {
+    Number,
+    Address,
+    State,
+    Interface,
+    Type,
+}
+
+/// Closed set of `bfd-session-information` leaf elements and their value
+/// shape. An element outside this list, or a value that does not fit its
+/// shape (`<sessions>hunter2</sessions>`), is left to the scan and masked.
+const BFD_XML_LEAVES: &[(&str, BfdXmlValue)] = &[
+    ("sessions", BfdXmlValue::Number),
+    ("clients", BfdXmlValue::Number),
+    ("cumulative-transmission-rate", BfdXmlValue::Number),
+    ("cumulative-reception-rate", BfdXmlValue::Number),
+    ("session-neighbor", BfdXmlValue::Address),
+    ("session-state", BfdXmlValue::State),
+    ("session-interface", BfdXmlValue::Interface),
+    ("session-detection-time", BfdXmlValue::Number),
+    ("session-transmission-interval", BfdXmlValue::Number),
+    ("session-adaptive-multiplier", BfdXmlValue::Number),
+    ("session-version", BfdXmlValue::Number),
+    ("session-type", BfdXmlValue::Type),
+    ("session-up-time", BfdXmlValue::Number),
+    ("session-down-time", BfdXmlValue::Number),
+];
+
+/// An interface name shape: 1-6 letters, optional `-`, then digit groups of
+/// at most 4 digits joined by `/`, `.` or `:` (`ge-0/0/1.0`, `st0.1`).
+fn is_interface_name(value: &str) -> bool {
+    let rest = value.trim_start_matches(|c: char| c.is_ascii_lowercase());
+    let letters = value.len() - rest.len();
+    let rest = rest.strip_prefix('-').unwrap_or(rest);
+    (1..=6).contains(&letters)
+        && rest.split(['/', '.', ':']).all(|group| {
+            (1..=4).contains(&group.len()) && group.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
+fn is_bfd_xml_value(kind: BfdXmlValue, value: &str) -> bool {
+    match kind {
+        BfdXmlValue::Number => is_duration_token(value),
+        BfdXmlValue::Address => value.parse::<IpAddr>().is_ok(),
+        BfdXmlValue::State => matches!(
+            value.to_ascii_lowercase().as_str(),
+            "up" | "down" | "init" | "admindown" | "failing"
+        ),
+        BfdXmlValue::Interface => is_interface_name(value),
+        BfdXmlValue::Type => {
+            let lower = value.to_ascii_lowercase();
+            lower.split(' ').all(|w| BFD_TYPE_WORDS.contains(&w))
+        }
+    }
+}
+
+fn is_junos_style_value(value: &str) -> bool {
+    (1..=16).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// `http://xml.juniper.net/junos/<version>/junos`.
+fn is_junos_namespace_url(value: &str) -> bool {
+    value
+        .strip_prefix("http://xml.juniper.net/junos/")
+        .and_then(|v| v.strip_suffix("/junos"))
+        .is_some_and(|ver| {
+            (1..=16).contains(&ver.len())
+                && ver.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.')
+        })
+}
+
+/// `junos:style="word"` or `xmlns:junos="http://xml.juniper.net/junos/<ver>/junos"`.
+fn is_junos_xml_attribute(attr: &str) -> bool {
+    let Some((name, quoted)) = attr.split_once('=') else {
+        return false;
+    };
+    let Some(value) = quoted.strip_prefix('"').and_then(|q| q.strip_suffix('"')) else {
+        return false;
+    };
+    match name {
+        "junos:style" => is_junos_style_value(value),
+        "xmlns:junos" => is_junos_namespace_url(value),
+        _ => false,
+    }
+}
+
+/// Structural-XML counterpart of [`is_bfd_xml_row`] (`redact_xml`, also used
+/// for XML strings in JSON): waives the `session` name match of a BFD
+/// container or leaf ancestor when the innermost element is a BFD container
+/// carrying only whitespace or a Junos namespace/style attribute, or a known
+/// BFD leaf whose text fits its value shape. Everything else stays masked.
+pub(crate) fn bfd_xml_waives(waiver: &crate::xml::Waiver<'_>) -> bool {
+    let ancestor_is_bfd = BFD_XML_CONTAINERS.contains(&waiver.ancestor)
+        || BFD_XML_LEAVES
+            .iter()
+            .any(|(leaf, _)| *leaf == waiver.ancestor);
+    if !ancestor_is_bfd {
+        return false;
+    }
+    if BFD_XML_CONTAINERS.contains(&waiver.innermost) {
+        return match waiver.attr {
+            None => waiver.value.trim().is_empty(),
+            Some("junos") => is_junos_namespace_url(waiver.value),
+            Some("style") => is_junos_style_value(waiver.value),
+            Some(_) => false,
+        };
+    }
+    waiver.attr.is_none()
+        && BFD_XML_LEAVES
+            .iter()
+            .find(|(leaf, _)| *leaf == waiver.innermost)
+            .is_some_and(|(_, kind)| is_bfd_xml_value(*kind, waiver.value))
+}
+
+/// A whole line of non-secret BFD XML (mecmcp#678): a container open/close
+/// tag, or a known leaf with a value of the right shape. The generic scan
+/// reads `session` inside a tag name as a key and blanks the line; this closed
+/// vocabulary keeps `show bfd session [detail] | display xml` readable while
+/// unknown elements and unfit values stay masked.
+fn is_bfd_xml_row(line: &str) -> bool {
+    let Some(inner) = line.trim().strip_prefix('<') else {
+        return false;
+    };
+    if let Some(name) = inner.strip_prefix('/').and_then(|c| c.strip_suffix('>')) {
+        return BFD_XML_CONTAINERS.contains(&name);
+    }
+    let Some((open, after)) = inner.split_once('>') else {
+        return false;
+    };
+    let mut words = open.split(' ');
+    let name = words.next().unwrap_or_default();
+    if BFD_XML_CONTAINERS.contains(&name) {
+        return after.is_empty() && words.all(is_junos_xml_attribute);
+    }
+    let Some((_, kind)) = BFD_XML_LEAVES.iter().find(|(leaf, _)| *leaf == name) else {
+        return false;
+    };
+    open == name
+        && after
+            .strip_suffix(&format!("</{name}>"))
+            .is_some_and(|value| is_bfd_xml_value(*kind, value))
 }
 
 /// True when the rest of the line holds only `{}|`, known non-secret keywords,
