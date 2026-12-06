@@ -456,7 +456,7 @@ fn redact_attributes<'a>(
             .into_owned();
         let ancestor_is_secret = any_ancestor_secret(
             tag_stack,
-            Some(&key),
+            Some(&qualified),
             &value,
             extra_exact_elem,
             exempt_elem,
