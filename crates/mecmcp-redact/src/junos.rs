@@ -44,7 +44,7 @@
 #![deny(clippy::indexing_slicing, clippy::string_slice)]
 
 use crate::RedactError;
-use crate::denylist::is_denylisted_key;
+use crate::denylist::{is_denylisted_key, session_waiver};
 use crate::junos_session::scan_preserving_sessions;
 use crate::policy::{RedactionPolicy, active};
 use crate::shape::{is_crypt_hash, is_enc_marker, looks_like_secret_value};
@@ -73,20 +73,6 @@ fn is_extra_secret_element(local_name: &str) -> bool {
 /// them because there they are element names, not response-envelope fields.
 fn is_extra_secret_json_key(key: &str) -> bool {
     key.contains('-') && is_extra_secret_element(key)
-}
-
-/// Junos configuration keywords that contain `session` but are not secrets
-/// (`then log session-init`, `limit-session`, ...). Exact local-name match
-/// against a closed vocabulary; the shared denylist's `session` substring
-/// entry would otherwise redact the element's own text and its whole
-/// subtree. The waiver is value-aware (see `xml::any_ancestor_secret`): it
-/// only applies to empty or numeric values, and every descendant element and
-/// every non-numeric value is still judged on its own.
-fn is_session_keyword_element(local_name: &str) -> bool {
-    matches!(
-        local_name,
-        "session-init" | "session-close" | "limit-session"
-    )
 }
 
 /// String-leaf / text-node scan shared by [`redact_json_value`] and
@@ -140,10 +126,7 @@ pub fn redact_xml(input: &str) -> Result<String, RedactError> {
     xml::redact_with(
         input,
         &is_extra_secret_element,
-        &|w| {
-            (is_session_keyword_element(w.ancestor) && xml::is_benign_value(w.value))
-                || crate::junos_session::bfd_xml_waives(w)
-        },
+        &session_waiver,
         &scan_junos_text,
     )
 }
@@ -166,7 +149,7 @@ pub fn redact_json_value(value: &mut serde_json::Value) {
     }
     crate::json::redact_with_waiver(
         value,
-        &is_session_keyword_element,
+        &session_waiver,
         &is_extra_secret_json_key,
         &scan_junos_json_string,
     );
@@ -1437,9 +1420,11 @@ mod tests {
             redact_json_value(&mut v);
             assert_eq!(v[key], "[REDACTED]", "{key}");
         }
+        // A numeric `session-id` is a Junos counter-style identifier (BFD,
+        // flow); a text one is still masked above.
         let mut v = serde_json::json!({"limit-session": {"session-id": 4242}});
         redact_json_value(&mut v);
-        assert_eq!(v["limit-session"]["session-id"], "[REDACTED]");
+        assert_eq!(v["limit-session"]["session-id"], 4242);
     }
 
     #[test]
