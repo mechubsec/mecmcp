@@ -8,10 +8,6 @@ updates:
       cargo-minor-patch:
         update-types: ["minor", "patch"]
     open-pull-requests-limit: 5
-    ignore:
-      # russh 0.66 gates kex::ECDH_SHA2_NISTP* behind `kex-ecdh`; see port issue.
-      - dependency-name: russh
-        versions: ["0.66.x"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
