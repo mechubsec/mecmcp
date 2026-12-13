@@ -1573,7 +1573,9 @@ mod tests {
     fn state_subcommand_is_unknown_without_the_feature() {
         let result = Cli::try_parse_from(["test-server", "state", "resolve"]);
         assert_eq!(
-            result.unwrap_err().kind(),
+            result
+                .expect_err("state must be rejected without state-cmd")
+                .kind(),
             clap::error::ErrorKind::InvalidSubcommand
         );
     }
