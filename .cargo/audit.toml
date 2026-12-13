@@ -4,4 +4,11 @@ ignore = [
     # Mirrors the deny.toml ignore: rustsec/audit-check fails on push when any warning
     # remains, because security.yml grants no checks: write.
     "RUSTSEC-2026-0543",
+
+    # RUSTSEC-2023-0071 (Marvin timing side channel in RustCrypto `rsa`, no fixed
+    # release). Pulled in by russh `key-rsa` (#690). Exposure is limited to one RSA
+    # client signature per SCP session and public-key-only RSA host-key verification;
+    # remote timing of many private-key ops is impractical here. Mirrors deny.toml.
+    # Re-evaluate when a fixed `rsa` release exists.
+    "RUSTSEC-2023-0071",
 ]

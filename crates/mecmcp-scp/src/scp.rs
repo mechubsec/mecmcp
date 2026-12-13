@@ -5872,6 +5872,49 @@ mod e2e_tests {
         );
     }
 
+    /// #690: with `key-rsa` enabled an RSA private key decodes, is accepted for
+    /// publickey auth selection with an RSA hash, and an RSA host key in
+    /// `known_hosts` verifies (and a different RSA key does not).
+    #[test]
+    fn rsa_client_key_decodes_and_rsa_host_key_verifies() {
+        use russh::keys::{Algorithm, HashAlg, PrivateKey, known_hosts, ssh_key};
+
+        let generate = || {
+            PrivateKey::random(
+                &mut rand::rng(),
+                Algorithm::Rsa {
+                    hash: Some(HashAlg::Sha256),
+                },
+            )
+            .expect("failed to generate throwaway RSA key")
+        };
+        let key = generate();
+        let pem = key
+            .to_openssh(ssh_key::LineEnding::LF)
+            .expect("encode RSA key");
+
+        let decoded = russh::keys::decode_secret_key(&pem, None).expect("RSA key must decode");
+        assert!(matches!(decoded.algorithm(), Algorithm::Rsa { .. }));
+        // Same construction scp.rs uses when best_supported_rsa_hash() answers Some(..).
+        let _ = PrivateKeyWithHashAlg::new(Arc::new(decoded), Some(HashAlg::Sha256));
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("known_hosts");
+        let host_line = key.public_key().to_openssh().expect("encode public key");
+        std::fs::write(&path, format!("example.com {host_line}\n")).expect("write known_hosts");
+        assert!(
+            known_hosts::check_known_hosts_path("example.com", 22, key.public_key(), &path)
+                .expect("check_known_hosts_path"),
+            "RSA host key must verify"
+        );
+        // A different key for a known host is an error (changed key), never a match.
+        assert!(
+            known_hosts::check_known_hosts_path("example.com", 22, generate().public_key(), &path)
+                .is_err(),
+            "a different RSA host key must not verify"
+        );
+    }
+
     /// P1-1: @revoked marker is refused
     #[tokio::test]
     async fn known_hosts_revoked_marker_refused() {

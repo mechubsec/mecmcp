@@ -36,7 +36,7 @@ russh      = { version = ">=0.66.1, <0.67", default-features = false, features =
     # (minus new key-mldsa, key-rsa) so the negotiable algorithm set is unchanged.
     "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm",
     "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp",
-    "key-ecdsa", "key-encryption", "hash-sha1",
+    "key-ecdsa", "key-encryption", "key-rsa", "hash-sha1",
 ] }
 rustix     = { version = "1", features = ["fs", "process"] }
 serde      = { version = "1", features = ["derive"] }
