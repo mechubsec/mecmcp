@@ -12,6 +12,10 @@ yanked = "deny"
 ignore = [
     # chrono is unmaintained (no fix exists). It is required non-optionally by rmcp, oauth2 and mecmcp; revisit when rmcp drops it.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; required by rmcp/oauth2, no maintained replacement upstream" },
+    # Marvin timing side channel in RustCrypto `rsa` (no fixed release), pulled in by russh `key-rsa` (#690).
+    # Used only for one SSH client signature per SCP session and public-key RSA host-key verification;
+    # remote timing of many private-key operations is impractical. Re-evaluate when a fixed `rsa` release exists.
+    { id = "RUSTSEC-2023-0071", reason = "rsa Marvin timing: one client signature per SCP session + public-key host verification only; no fix upstream" },
 ]
 
 [licenses]

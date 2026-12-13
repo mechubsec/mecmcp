@@ -29,6 +29,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **mecmcp-scp**: re-enable russh's `key-rsa` feature (#690), so RSA client keys
+  decode and RSA host keys verify again; russh 0.66 (#689) had gated both off.
+  `best_supported_rsa_hash()` is meaningful again. `key-mldsa` stays off.
+
+### Security
+
+- Ignore RUSTSEC-2023-0071 (Marvin timing side channel in the RustCrypto `rsa`
+  crate, no fixed release) in `deny.toml` and `.cargo/audit.toml`: it is reached
+  only through `key-rsa`, for one client signature per SCP session and
+  public-key host-key verification. Re-evaluate when a fixed `rsa` ships.
+
 ## [0.38.4] - 2026-12-06
 
 ### Fixed
