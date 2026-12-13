@@ -37,9 +37,11 @@ oauth2     = { version = "5", default-features = false }
 # oauth2's own "rustls-tls" feature is deliberately left off: it exists only
 # to configure oauth2's *bundled* reqwest client (gated behind oauth2's
 # "reqwest" feature, also off -- this crate never calls it, see http_bridge.rs),
-# and it wires reqwest to the `ring` crypto provider, not `aws-lc-rs`. Enabling
+# and it wires reqwest 0.12 to the `ring` crypto provider, not `aws-lc-rs`. Enabling
 # it would link both providers into this binary, the exact two-provider
-# conflict mecmcp-http's Cargo.toml warns broke TLS before.
+# conflict mecmcp-http's Cargo.toml warns broke TLS before. reqwest 0.13's
+# `rustls-no-provider` plus the explicit `install_default` in `run()` is what keeps
+# this binary on aws-lc-rs alone.
 reqwest    = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
 rustls     = { version = "0.23", default-features = false, features = ["std", "aws-lc-rs"] }
 http       = "1"
@@ -60,5 +62,5 @@ tempfile = { workspace = true }
 # Const-equality pin only (Decision 5): mecmcp-client does not depend on transport.
 mecmcp-transport = { version = "0.38.4", path = "../mecmcp-transport" }
 # tests/client_adoption.rs reuses mecmcp-client's raw TLS stub.
-rcgen        = "0.14"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }

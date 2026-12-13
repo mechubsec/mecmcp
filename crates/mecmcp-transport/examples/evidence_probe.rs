@@ -11,7 +11,6 @@
 //!
 //!     cargo run -p mecmcp-transport --example evidence_probe -- \
 //!         https://192.0.2.31:8443 /path/to/ssdf-ca.crt
-#![allow(deprecated)] // rustls 0.23.48: ring::default_provider lacks PQ kx; test rig only
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
@@ -31,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let transport = mecmcp_transport::evidence_transport::EvidenceHttpTransport::new(
         Some(ca.as_ref()),
-        std::sync::Arc::new(rustls::crypto::ring::default_provider()),
+        std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     )?;
     let body = mecmcp_audit::sinks::ssdf::HttpTransport::send(
         &transport,

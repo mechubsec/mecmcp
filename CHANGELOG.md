@@ -29,6 +29,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **mecmcp-transport** (tests/examples), **mecmcp-http**, **mecmcp-client**,
+  **mecmcp-approve**: the rustls provider is now `aws-lc-rs` everywhere; `ring` is
+  gone from the dependency graph (`rcgen` dev-dependencies use its `aws_lc_rs`
+  backend, transport tests/examples use `rustls::crypto::aws_lc_rs`).
+  TLS now offers the X25519MLKEM768 hybrid post-quantum key exchange by default.
+  `mecmcp-transport` still selects no provider (D4); consumers install one.
+
 ### Fixed
 
 - **mecmcp-scp**: re-enable russh's `key-rsa` feature (#690), so RSA client keys

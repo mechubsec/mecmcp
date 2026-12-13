@@ -3,7 +3,6 @@
 //! The other integration tests pass `tls: None`, and the `tls` module's own
 //! tests handshake against a bare `TlsAcceptor`, so nothing else would notice
 //! a dependency bump breaking the `Some(config)` path of the listener.
-#![allow(deprecated)] // rustls 0.23.48: ring::default_provider lacks PQ kx; test rig only
 
 use std::sync::Arc;
 
@@ -42,7 +41,7 @@ async fn tls_listener_completes_handshake_and_serves_http() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).expect("mode");
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let server_config = load_tls(&cert_path, &key_path, provider).expect("TLS config");
 
     let shutdown = CancellationToken::new();
@@ -62,7 +61,7 @@ async fn tls_listener_completes_handshake_and_serves_http() {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(issued.cert.der().clone()).expect("trust anchor");
     let client_config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .expect("versions")

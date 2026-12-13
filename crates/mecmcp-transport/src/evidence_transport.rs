@@ -36,9 +36,9 @@ impl EvidenceHttpTransport {
     /// Build a transport, trusting `ca_file` as the only anchor when given.
     ///
     /// The crypto provider is **supplied by the caller**, exactly as
-    /// [`crate::tls::load`] takes one. Constructing `rustls::crypto::ring`
+    /// [`crate::tls::load`] takes one. Constructing `rustls::crypto::aws_lc_rs`
     /// here would not even compile in a library build -- the module is behind
-    /// the `ring` feature, which only this crate's dev-dependencies enable --
+    /// the `aws-lc-rs` feature, which only this crate's dev-dependencies enable --
     /// and reaching for a provider feature to fix that is the move decision D4
     /// exists to prevent. The servers already install one; they pass it in.
     ///

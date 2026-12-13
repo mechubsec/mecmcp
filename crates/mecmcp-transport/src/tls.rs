@@ -42,8 +42,8 @@ pub enum TlsError {
 /// Load a certificate chain and private key into a TLS 1.2+ rustls server.
 ///
 /// Decision D4: the crypto provider is passed as a parameter, never selected by
-/// this crate. Both current consumers use `ring`; they pass
-/// `rustls::crypto::ring::default_provider()`.
+/// this crate. Consumers use `aws-lc-rs` (post-quantum hybrid kx); they pass
+/// `rustls::crypto::aws_lc_rs::default_provider()`.
 ///
 /// Equivalent to [`load_with_client_auth`] with `client_ca_path: None` — no
 /// client certificate is requested or required. Kept as a separate entry
@@ -193,10 +193,6 @@ fn io_error(path: &Path, error: std::io::Error) -> TlsError {
 
 #[cfg(test)]
 mod tests {
-    // rustls 0.23.48 deprecates ring::default_provider (no post-quantum kx). These tests only need
-    // a working provider and the ring backend is the declared D4 choice, so allow it here.
-    #![allow(deprecated)]
-
     use super::*;
 
     #[test]
@@ -213,7 +209,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).expect("mode");
         }
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         load(&cert, &key, provider).expect("TLS config");
     }
 
@@ -228,7 +224,7 @@ mod tests {
         fs::write(&key, "no key").expect("key");
         fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).expect("mode");
 
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let result = load(&cert, &key, provider);
         assert!(matches!(result, Err(TlsError::UnsafeFile { .. })));
 
@@ -257,7 +253,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&real_key, &symlink_key).expect("symlink");
 
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let result = load(&cert, &symlink_key, provider);
         // O_NOFOLLOW causes open to fail on symlinks with ELOOP
         assert!(matches!(result, Err(TlsError::Io { .. })));
@@ -276,7 +272,7 @@ mod tests {
         fs::write(&key, issued.signing_key.serialize_pem()).expect("key");
         fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).expect("mode");
 
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         load(&cert, &key, provider).expect("0600 key should be accepted");
     }
 
@@ -399,7 +395,7 @@ mod tests {
         });
         // `directory` must outlive the `load_with_client_auth` call but the
         // returned config owns no borrow into it, so it is safe to drop here.
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config =
             load_with_client_auth(&cert_path, &key_path, client_ca_path.as_deref(), provider)
                 .expect("server TLS config");
@@ -488,13 +484,13 @@ mod tests {
             }
 
             fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-                rustls::crypto::ring::default_provider()
+                rustls::crypto::aws_lc_rs::default_provider()
                     .signature_verification_algorithms
                     .supported_schemes()
             }
         }
 
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let builder = rustls::ClientConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
             .expect("client TLS versions")
