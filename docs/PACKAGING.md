@@ -30,7 +30,7 @@ Tracked in [#6](https://github.com/mechubsec/mecmcp/issues/6).
 job is holding credentials for firewalls should not sit next to `sh`, `curl`, and
 `apt` — after an RCE those are the pivot. `debian:12-slim` ships all three.
 
-**`cc` rather than `static`/`scratch`.** These binaries link `ring`/`rustls`, and
+**`cc` rather than `static`/`scratch`.** These binaries link `aws-lc-rs`/`rustls`, and
 The Junos server also links `russh`. A fully static musl build would allow
 `distroless/static` or even `scratch`, which is strictly better, but musl's
 allocator and DNS resolution differ enough that it must be measured per repo

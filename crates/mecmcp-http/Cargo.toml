@@ -65,7 +65,7 @@ tokio         = { version = "1", features = ["sync", "time"] }
 zeroize       = { workspace = true }
 
 [dev-dependencies]
-rcgen        = "0.14"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rustls       = { version = "0.23", features = ["aws-lc-rs"] }
 tempfile     = { workspace = true }
 tokio        = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "test-util"] }

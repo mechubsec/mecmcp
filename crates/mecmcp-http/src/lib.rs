@@ -1703,8 +1703,8 @@ mod tests {
     ///
     /// The crypto provider is named explicitly rather than left to
     /// `ServerConfig::builder`'s auto-detection. Under `cargo test --workspace`,
-    /// feature unification enables both the `aws-lc-rs` and `ring` rustls
-    /// providers, auto-detection cannot choose, and it panics — while
+    /// feature unification can enable more than one rustls provider,
+    /// auto-detection cannot choose, and it panics — while
     /// `cargo test -p mecmcp-http` passes. Naming the provider makes the test
     /// behave the same either way.
     fn tls_material() -> (String, rustls::ServerConfig) {

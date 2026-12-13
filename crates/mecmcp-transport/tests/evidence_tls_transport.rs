@@ -9,7 +9,6 @@
 //! a rustls crypto provider, and that choice is already made and documented
 //! here. Making it twice is how aws-lc-rs got linked into a ring build and
 //! broke TLS in a downstream server.
-#![allow(deprecated)] // rustls 0.23.48: ring::default_provider lacks PQ kx; test rig only
 #![allow(clippy::unwrap_used)]
 
 use mecmcp_audit::sinks::ssdf::{HttpRequest, HttpTransport};
@@ -26,7 +25,7 @@ fn serve_once(
         cert.cert.der().to_vec(),
     )];
     let key = rustls::pki_types::PrivateKeyDer::try_from(cert.signing_key.serialize_der()).unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()
@@ -77,7 +76,7 @@ fn an_https_endpoint_is_reachable_with_a_private_ca() {
     let (port, server) = serve_once(issued, "sha256:tail\n");
     let transport = EvidenceHttpTransport::new(
         Some(&ca_file),
-        Arc::new(rustls::crypto::ring::default_provider()),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     )
     .unwrap();
 
@@ -110,7 +109,7 @@ fn an_untrusted_certificate_is_refused() {
     let (port, server) = serve_once(issued, "never read");
     let transport = EvidenceHttpTransport::new(
         Some(&ca_file),
-        Arc::new(rustls::crypto::ring::default_provider()),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     )
     .unwrap();
 
@@ -151,9 +150,11 @@ fn a_plain_http_endpoint_still_works() {
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
     });
 
-    let transport =
-        EvidenceHttpTransport::new(None, Arc::new(rustls::crypto::ring::default_provider()))
-            .unwrap();
+    let transport = EvidenceHttpTransport::new(
+        None,
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+    )
+    .unwrap();
     let body = transport
         .send(&HttpRequest {
             url: format!("http://127.0.0.1:{port}/ping"),
@@ -187,9 +188,11 @@ fn an_https_endpoint_without_a_ca_is_refused_not_downgraded() {
         }
     });
 
-    let transport =
-        EvidenceHttpTransport::new(None, Arc::new(rustls::crypto::ring::default_provider()))
-            .unwrap();
+    let transport = EvidenceHttpTransport::new(
+        None,
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+    )
+    .unwrap();
     let error = transport
         .send(&HttpRequest {
             url: format!("https://127.0.0.1:{port}/?query=SELECT+1"),
@@ -218,7 +221,7 @@ fn an_empty_ca_file_is_refused() {
 
     let Err(error) = EvidenceHttpTransport::new(
         Some(&ca_file),
-        Arc::new(rustls::crypto::ring::default_provider()),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     ) else {
         panic!("a CA file with no certificate must be refused")
     };
