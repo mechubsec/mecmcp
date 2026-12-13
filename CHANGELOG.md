@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-13
+
 ### Changed
 
 - **mecmcp-transport** (tests/examples), **mecmcp-http**, **mecmcp-client**,
