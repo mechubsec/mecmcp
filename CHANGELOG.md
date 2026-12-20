@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **mecmcp-runtime**: the `token revoke`/`rotate` reload warning also names the
+  container path, `docker kill --signal HUP <container>`, since a containerised
+  server is PID 1 with no `systemctl` (mechubsec/rustjunosmcp#775).
+
 ## [0.39.0] - 2026-12-13
 
 ### Changed

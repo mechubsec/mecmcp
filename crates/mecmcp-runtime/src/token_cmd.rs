@@ -689,7 +689,8 @@ fn reload_warning(server_pid: Option<i32>, effect: &str, tokens_file: &Path) -> 
         "warning: {effect} in {}, but a running server holds its token store in \
          memory and will keep accepting the old credential until it receives \
          SIGHUP. The credential is NOT dead yet. Re-run with --server-pid <pid>, \
-         or signal the service directly (systemctl kill -s HUP <unit>).",
+         or signal the service directly (systemctl kill -s HUP <unit>; in a \
+         container, docker kill --signal HUP <container>).",
         tokens_file.display()
     ))
 }
@@ -801,6 +802,10 @@ mod tests {
         assert!(
             warning.contains("--server-pid"),
             "the warning must name the flag that fixes it: {warning}"
+        );
+        assert!(
+            warning.contains("docker kill --signal HUP"),
+            "the warning must cover a server running as a container's PID 1: {warning}"
         );
         assert!(
             warning.contains("SIGHUP"),
