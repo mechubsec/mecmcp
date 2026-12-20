@@ -29,11 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-20
+
 ### Changed
 
 - **mecmcp-runtime**: the `token revoke`/`rotate` reload warning also names the
   container path, `docker kill --signal HUP <container>`, since a containerised
   server is PID 1 with no `systemctl` (mechubsec/rustjunosmcp#775).
+- **deps**: cargo-minor-patch group, 10 updates (#695): chrono 0.4.46, tracing
+  0.1.45, tracing-subscriber 0.3.24, tokio 1.54.2, rand 0.10.5, rmcp 3.14.0,
+  rustls 0.23.49, aws-lc-rs 1.20.0, pem 4.0.1, trybuild 1.0.127.
 
 ## [0.39.0] - 2026-12-13
 
