@@ -29,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **mecmcp-runtime**, **mecmcp-changeset**: one fleet-wide `--lab-mode`
+  (mechubsec/mecmcp#699). `cli::LabModeArgs` is the shared flag plus a startup
+  banner (`warn_if_enabled`); `ChangesetCoordinator::waive_if_lab_mode` runs
+  `waive_approval` in lab mode and returns the `Planned` change set unchanged
+  otherwise. Additive; `waive_approval` is unchanged. Lab mode turns off
+  two-person approval and lifts no other guard. Servers migrate by replacing
+  their local flag with `#[command(flatten)] LabModeArgs` and their ad hoc
+  `waive_approval` calls with one `waive_if_lab_mode` at the end of each plan
+  path, after the preview is stored.
+
 ## [0.39.1] - 2026-12-20
 
 ### Changed

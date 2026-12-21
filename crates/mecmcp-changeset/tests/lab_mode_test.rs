@@ -606,3 +606,82 @@ async fn a_waived_change_set_reports_the_waiver_reason() {
         "the waiver reason must reach the caller, not only the state file"
     );
 }
+
+/// Creates a planned change set owned by alice on `device-a`.
+async fn create_planned(coordinator: &ChangesetCoordinator) -> mecmcp_changeset::ChangeSetOutput {
+    coordinator
+        .create_change_set(
+            "device-a".to_string(),
+            vec![TestAction {
+                action: "set".to_string(),
+                target: "/test/path".to_string(),
+            }],
+            "alice".to_string(),
+            test_fingerprint(),
+            "policy-sig".to_string(),
+            None,
+        )
+        .await
+        .expect("create")
+}
+
+#[tokio::test]
+async fn waive_if_lab_mode_waives_when_on() {
+    let (_dir, coordinator) = setup_coordinator(true);
+    let created = create_planned(&coordinator).await;
+
+    let out = coordinator
+        .waive_if_lab_mode(
+            created.change_set_id.clone(),
+            "device-a".to_string(),
+            "alice".to_string(),
+            created.digest.clone(),
+        )
+        .await
+        .expect("waive");
+
+    assert_eq!(out.state, ChangeSetState::Approved);
+    assert_eq!(out.approver, None);
+    assert_eq!(out.approval_waiver.as_deref(), Some("lab-mode"));
+}
+
+#[tokio::test]
+async fn waive_if_lab_mode_leaves_planned_when_off() {
+    let (_dir, coordinator) = setup_coordinator(false);
+    let created = create_planned(&coordinator).await;
+
+    let out = coordinator
+        .waive_if_lab_mode(
+            created.change_set_id.clone(),
+            "device-a".to_string(),
+            "alice".to_string(),
+            created.digest.clone(),
+        )
+        .await
+        .expect("no-op");
+    assert_eq!(out.state, ChangeSetState::Planned);
+    assert_eq!(out.approval_waiver, None);
+
+    let status = coordinator
+        .change_set_status(created.change_set_id.clone(), "device-a".to_string())
+        .await
+        .expect("status");
+    assert_eq!(status.state, ChangeSetState::Planned);
+}
+
+#[tokio::test]
+async fn waive_if_lab_mode_errors_on_wrong_device_either_way() {
+    for lab_mode in [false, true] {
+        let (_dir, coordinator) = setup_coordinator(lab_mode);
+        let created = create_planned(&coordinator).await;
+        let result = coordinator
+            .waive_if_lab_mode(
+                created.change_set_id,
+                "device-b".to_string(),
+                "alice".to_string(),
+                created.digest,
+            )
+            .await;
+        assert!(result.is_err(), "lab_mode={lab_mode}");
+    }
+}
