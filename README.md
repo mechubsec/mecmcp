@@ -677,6 +677,15 @@ refused at startup by 0.3.8.
 | `mecmcp-openapi` | Whole-segment path expansion and bounded pagination — rejects, never clamps | new — see #90 |
 | `mecmcp-intent` | Vendor-neutral policy/object model with per-vendor rendering | new — see ROADMAP |
 
+### Lab mode
+
+`--lab-mode` (`mecmcp_runtime::cli::LabModeArgs`) means one thing on every
+server: two-person approval is off, and the owner's change set is approved as a
+`LabMode` waiver with `approver: null`. It lifts no other guard: not protection,
+not plane ownership, not direct-commit. A server calls
+`ChangesetCoordinator::waive_if_lab_mode` once, at the end of each plan path
+after the preview is stored; with lab mode off it leaves the change set `Planned`.
+
 ### Remote listeners fail closed
 
 A Streamable HTTP listener bound off-loopback must supply `--allowed-host`, and

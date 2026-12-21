@@ -44,6 +44,35 @@ pub struct ToolModeArgs {
     pub tool_mode: ToolMode,
 }
 
+/// The `--lab-mode` flag, for a server to `#[command(flatten)]` into its own
+/// CLI. The one definition of lab mode across the fleet.
+///
+/// Lab mode turns off two-person approval, and nothing else: the owner's change
+/// set is approved on creation as a `LabMode` waiver with `approver: null`. It
+/// lifts no other guard: not protection, not plane ownership, not direct-commit.
+/// Pass [`LabModeArgs::lab_mode`] to the coordinator and to
+/// [`VerifiedApproverArgs::validate`], and call
+/// `ChangesetCoordinator::waive_if_lab_mode` at the end of each plan path.
+#[derive(Debug, Clone, Copy, Default, clap::Args, PartialEq, Eq)]
+#[command(about = None, long_about = None)]
+pub struct LabModeArgs {
+    /// Run without two-person approval; lifts no other guard.
+    #[arg(long = "lab-mode")]
+    pub lab_mode: bool,
+}
+
+impl LabModeArgs {
+    /// Logs the startup banner when lab mode is on; does nothing otherwise.
+    pub fn warn_if_enabled(&self, server: &str) {
+        if self.lab_mode {
+            tracing::warn!(
+                "{server}: lab mode on: two-person approval is off and change sets are approved \
+                 on creation as lab-mode waivers; no other guard is lifted"
+            );
+        }
+    }
+}
+
 /// Parse the shared CLI, reporting the consumer's own identity.
 ///
 /// The shared `Cli` carries no version of its own, so a consumer parsing it
@@ -452,7 +481,8 @@ impl VerifiedApproverArgs {
     /// Cross-check these flags against the two pieces of server-specific
     /// context this crate cannot see on its own: whether a
     /// `--approval-digest-key-file` was configured, and whether the
-    /// server's own lab-mode waiver is on.
+    /// server's own lab-mode waiver is on (take it from
+    /// [`LabModeArgs::lab_mode`]).
     ///
     /// A server that flattens `VerifiedApproverArgs` must call this (and
     /// refuse to start on an `Err`) wherever it already validates its own
@@ -1504,6 +1534,17 @@ pub enum TokenAction {
 mod tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn lab_mode_args_default_off_and_flag_turns_it_on() {
+        #[derive(Parser)]
+        struct Server {
+            #[command(flatten)]
+            lab: LabModeArgs,
+        }
+        assert!(!Server::parse_from(["s"]).lab.lab_mode);
+        assert!(Server::parse_from(["s", "--lab-mode"]).lab.lab_mode);
+    }
 
     #[test]
     fn defaults() {

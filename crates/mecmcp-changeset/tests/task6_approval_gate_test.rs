@@ -1230,6 +1230,22 @@ async fn strict_mode_refuses_a_lab_mode_waiver() {
             .to_string()
             .contains("refused under strict verified-approver mode")
     );
+
+    // The lab-mode policy point must not route around the same guard.
+    let result = coordinator
+        .waive_if_lab_mode(
+            created.change_set_id.clone(),
+            "device-a".to_string(),
+            "alice".to_string(),
+            created.digest.clone(),
+        )
+        .await;
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("refused under strict verified-approver mode")
+    );
 }
 
 /// MEC-994 Percy review F3: strict mode without a keyed approval digest must

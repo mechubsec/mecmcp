@@ -832,6 +832,42 @@ impl ChangesetCoordinator {
         Ok(record.into())
     }
 
+    /// The single lab-mode policy point: waives approval in lab mode, else leaves
+    /// the change set as planned.
+    ///
+    /// In lab mode this is [`Self::waive_approval`], with every guard it keeps
+    /// (strict verified-approver mode, owner-only, digest, TTL). Otherwise it
+    /// returns the current record unchanged, still `Planned`, so a server calls
+    /// this unconditionally and never decides *whether* to waive.
+    ///
+    /// Call it exactly once, at the **end** of every plan path, after the preview
+    /// is stored. Approval binds the preview, and the coordinator refuses to swap
+    /// or drop a preview once an approval exists. Calling it from
+    /// `create_change_set_as` would miss callers that use `insert_change_set` and
+    /// would break callers that attach a preview after create.
+    ///
+    /// Lab mode turns off two-person approval and nothing else: protection, plane
+    /// ownership and direct-commit guards are not its concern.
+    ///
+    /// # Errors
+    ///
+    /// Lab mode on: as [`Self::waive_approval`]. Lab mode off: the change set does
+    /// not exist or belongs to another device.
+    pub async fn waive_if_lab_mode(
+        &self,
+        change_set_id: String,
+        device: String,
+        owner: String,
+        expected_digest: String,
+    ) -> Result<ChangeSetOutput, CoordinatorError> {
+        if self.lab_mode() {
+            return self
+                .waive_approval(change_set_id, device, owner, expected_digest)
+                .await;
+        }
+        Ok(self.change_set(&change_set_id, &device).await?.into())
+    }
+
     /// Grants an operator-level approval waiver for the specified change set.
     ///
     /// Unlike `waive_approval`, this method does **not** require lab mode and
