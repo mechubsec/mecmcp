@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-23
+
 ### Added
 
 - **mecmcp-transport**: `load_tls_reloadable` returns the listener's TLS config
