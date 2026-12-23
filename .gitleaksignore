@@ -46,3 +46,28 @@ fa0203387c621a193b1a77419b1273cae5f5f747:crates/mecmcp-redact/src/text.rs:junos-
 # one commit later.) Ignored here by exact fingerprint (commit:file:rule:line)
 # only, per the convention above.
 f881ae94be7bdecb4bb3bba9774fb31cb1db7368:crates/mecmcp-redact/src/text.rs:junos-type9-secret:131
+
+# The same synthetic fixtures again, in 0f8eaf4: the squash merge of the
+# commits above (#386), which history mode scans as a commit of its own. The
+# .gitleaksignore hit is this file quoting a fixture in a comment. Without
+# these the weekly full-history scan fails every run and hides a real leak.
+# Ignored here by exact fingerprint (commit:file:rule:line) only.
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:.gitleaksignore:junos-type9-secret:15
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/json.rs:junos-type9-secret:160
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/projection.rs:junos-type9-secret:92
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/projection.rs:mist-x-passphrase:91
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/shape.rs:junos-type9-secret:109
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/shape.rs:junos-type9-secret:141
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/shape.rs:junos-type9-secret:27
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/text.rs:junos-type9-secret:170
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/text.rs:junos-type9-secret:601
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/text.rs:junos-type9-secret:627
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/text.rs:junos-type9-secret:849
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/text.rs:junos-type9-secret:851
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/text.rs:junos-type9-secret:856
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/text.rs:junos-type9-secret:858
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/text.rs:junos-type9-secret:970
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/src/xml.rs:junos-type9-secret:300
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/tests/property_no_secret_survives.rs:junos-type9-secret:34
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/tests/value_shapes_all_formats.rs:junos-type9-secret:15
+0f8eaf439ebd989ae86a7bcd2c525fa0ed29e49a:crates/mecmcp-redact/tests/value_shapes_all_formats.rs:junos-type9-secret:81
