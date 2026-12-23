@@ -29,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **mecmcp-transport**: `load_tls_reloadable` returns the listener's TLS config
+  plus a `CertReloader`; `CertReloader::reload` re-reads the certificate and key
+  for new handshakes without dropping open connections, and keeps the old pair
+  if the new one is unusable (#697). Additive: a server must call `reload` from
+  its SIGHUP callback to get this. The client CA bundle still needs a restart.
+
 ## [0.40.0] - 2026-12-20
 
 ### Added

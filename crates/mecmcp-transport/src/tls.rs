@@ -2,12 +2,13 @@
 
 use rustls::RootCertStore;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
-use rustls::server::WebPkiClientVerifier;
+use rustls::server::{ClientHello, ResolvesServerCert, WebPkiClientVerifier};
+use rustls::sign::CertifiedKey;
 use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, PoisonError, RwLock},
 };
 use zeroize::Zeroizing;
 
@@ -77,18 +78,30 @@ pub fn load_with_client_auth(
     client_ca_path: Option<&Path>,
     provider: Arc<rustls::crypto::CryptoProvider>,
 ) -> Result<Arc<rustls::ServerConfig>, TlsError> {
-    let cert_bytes = read_regular(cert_path, MAX_CERT_BYTES, false)?;
-    let key_bytes = Zeroizing::new(read_regular(key_path, MAX_KEY_BYTES, true)?);
-    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&cert_bytes)
-        .collect::<Result<_, _>>()
-        .map_err(|error| TlsError::Invalid(format!("certificate PEM: {error}")))?;
-    if certs.is_empty() {
-        return Err(TlsError::Invalid(
-            "certificate PEM contains no certificates".to_owned(),
-        ));
-    }
-    let key = PrivateKeyDer::from_pem_slice(&key_bytes)
-        .map_err(|error| TlsError::Invalid(format!("private-key PEM: {error}")))?;
+    load_reloadable(cert_path, key_path, client_ca_path, provider).map(|(config, _)| config)
+}
+
+/// As [`load_with_client_auth`], also returning the handle that reloads the pair.
+///
+/// Call [`CertReloader::reload`] from the server's SIGHUP callback. Only the
+/// certificate and key are reloaded; a changed `client_ca_path` bundle still
+/// needs a restart.
+///
+/// # Errors
+///
+/// As [`load_with_client_auth`].
+pub fn load_reloadable(
+    cert_path: &Path,
+    key_path: &Path,
+    client_ca_path: Option<&Path>,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+) -> Result<(Arc<rustls::ServerConfig>, Arc<CertReloader>), TlsError> {
+    let reloader = Arc::new(CertReloader {
+        current: RwLock::new(read_pair(cert_path, key_path, &provider)?),
+        cert_path: cert_path.to_path_buf(),
+        key_path: key_path.to_path_buf(),
+        provider: Arc::clone(&provider),
+    });
 
     let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
@@ -97,8 +110,7 @@ pub fn load_with_client_auth(
     let config = match client_ca_path {
         None => builder
             .with_no_client_auth()
-            .with_single_cert(certs, key)
-            .map_err(|error| TlsError::Invalid(format!("certificate/key: {error}")))?,
+            .with_cert_resolver(reloader.clone()),
         Some(ca_path) => {
             let ca_bytes = read_regular(ca_path, MAX_CERT_BYTES, false)?;
             let mut roots = RootCertStore::empty();
@@ -119,11 +131,65 @@ pub fn load_with_client_auth(
                 .map_err(|error| TlsError::Invalid(format!("client verifier: {error}")))?;
             builder
                 .with_client_cert_verifier(verifier)
-                .with_single_cert(certs, key)
-                .map_err(|error| TlsError::Invalid(format!("certificate/key: {error}")))?
+                .with_cert_resolver(reloader.clone())
         }
     };
-    Ok(Arc::new(config))
+    Ok((Arc::new(config), reloader))
+}
+
+/// The listener's certificate and key, replaceable while it is serving.
+#[derive(Debug)]
+pub struct CertReloader {
+    cert_path: PathBuf,
+    key_path: PathBuf,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+    current: RwLock<Arc<CertifiedKey>>,
+}
+
+impl CertReloader {
+    /// Re-read both files and serve the new pair to every later handshake.
+    ///
+    /// Established connections are untouched. On error the old pair stays in
+    /// use, including when only one of the two files has been replaced so far.
+    ///
+    /// # Errors
+    ///
+    /// As [`load`]: unreadable or unsafe files, bad PEM, or a key that does not
+    /// match the certificate.
+    pub fn reload(&self) -> Result<(), TlsError> {
+        let pair = read_pair(&self.cert_path, &self.key_path, &self.provider)?;
+        *self.current.write().unwrap_or_else(PoisonError::into_inner) = pair;
+        Ok(())
+    }
+}
+
+impl ResolvesServerCert for CertReloader {
+    fn resolve(&self, _client_hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
+        Some(Arc::clone(&current))
+    }
+}
+
+fn read_pair(
+    cert_path: &Path,
+    key_path: &Path,
+    provider: &rustls::crypto::CryptoProvider,
+) -> Result<Arc<CertifiedKey>, TlsError> {
+    let cert_bytes = read_regular(cert_path, MAX_CERT_BYTES, false)?;
+    let key_bytes = Zeroizing::new(read_regular(key_path, MAX_KEY_BYTES, true)?);
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&cert_bytes)
+        .collect::<Result<_, _>>()
+        .map_err(|error| TlsError::Invalid(format!("certificate PEM: {error}")))?;
+    if certs.is_empty() {
+        return Err(TlsError::Invalid(
+            "certificate PEM contains no certificates".to_owned(),
+        ));
+    }
+    let key = PrivateKeyDer::from_pem_slice(&key_bytes)
+        .map_err(|error| TlsError::Invalid(format!("private-key PEM: {error}")))?;
+    CertifiedKey::from_der(certs, key, provider)
+        .map(Arc::new)
+        .map_err(|error| TlsError::Invalid(format!("certificate/key: {error}")))
 }
 
 fn read_regular(path: &Path, maximum: u64, private: bool) -> Result<Vec<u8>, TlsError> {
