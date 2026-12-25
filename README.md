@@ -31,7 +31,7 @@ Every mechub MCP server is built on it:
 | [`rustmistmcp`](https://github.com/mechubsec/rustmistmcp) | HPE Juniper Mist | HTTPS REST API | [v0.7.1](https://github.com/mechubsec/rustmistmcp/releases/tag/v0.7.1) | ![status](https://img.shields.io/badge/status-alpha-orange) |
 | [`rustunifimcp`](https://github.com/mechubsec/rustunifimcp) | Ubiquiti UniFi Network | HTTPS REST API | [v0.10.0](https://github.com/mechubsec/rustunifimcp/releases/tag/v0.10.0) | ![status](https://img.shields.io/badge/status-beta-yellow) |
 | [`rustfortimcp`](https://github.com/mechubsec/rustfortimcp) | Fortinet FortiGate | HTTPS REST API | unreleased | ![status](https://img.shields.io/badge/status-planned-lightgrey) |
-| [`rustopnsmcp`](https://github.com/mechubsec/rustopnsmcp) | OPNsense | HTTPS REST API | [v1.0.0](https://github.com/mechubsec/rustopnsmcp/releases/tag/v1.0.0) | ![status](https://img.shields.io/badge/status-beta-yellow) |
+| [`rustopnsmcp`](https://github.com/mechubsec/rustopnsmcp) | OPNsense | HTTPS REST API | [v1.0.1](https://github.com/mechubsec/rustopnsmcp/releases/tag/v1.0.1) | ![status](https://img.shields.io/badge/status-beta-yellow) |
 | [`mecfeedmcp`](https://github.com/mechubsec/mecfeedmcp) | Threat-intel feeds (PAN-OS EDL, SRX, FortiGate, OPNsense) | Firewalls pull a versioned HTTPS feed | unreleased | ![status](https://img.shields.io/badge/status-planned-lightgrey) |
 
 Each server keeps only its vendor transport and tools; everything above the
