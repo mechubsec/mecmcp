@@ -24,21 +24,21 @@ Every mechub MCP server is built on it:
 
 | Server | Vendor | Device transport | Latest release | Status |
 |---|---|---|---|---|
-| [`rustjunosmcp`](https://github.com/mechubsec/rustjunosmcp) | Juniper Junos / SRX | NETCONF over SSH (`rustnetconf`) | [v2.7.5](https://github.com/mechubsec/rustjunosmcp/releases/tag/v2.7.5) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
-| [`rustpanosmcp`](https://github.com/mechubsec/rustpanosmcp) | Palo Alto PAN-OS | HTTPS XML-API | [v0.17.1](https://github.com/mechubsec/rustpanosmcp/releases/tag/v0.17.1) | ![status](https://img.shields.io/badge/status-beta-yellow) |
-| [`rustproxmoxmcp`](https://github.com/mechubsec/rustproxmoxmcp) | Proxmox VE | HTTPS REST API | [v0.12.3](https://github.com/mechubsec/rustproxmoxmcp/releases/tag/v0.12.3) | ![status](https://img.shields.io/badge/status-beta-yellow) |
-| [`rustsdcmcp`](https://github.com/mechubsec/rustsdcmcp) | Juniper Security Director Cloud | HTTPS REST API | [v0.8.0](https://github.com/mechubsec/rustsdcmcp/releases/tag/v0.8.0) | ![status](https://img.shields.io/badge/status-beta-yellow) |
-| [`rustmistmcp`](https://github.com/mechubsec/rustmistmcp) | HPE Juniper Mist | HTTPS REST API | [v0.5.2](https://github.com/mechubsec/rustmistmcp/releases/tag/v0.5.2) | ![status](https://img.shields.io/badge/status-alpha-orange) |
-| [`rustunifimcp`](https://github.com/mechubsec/rustunifimcp) | Ubiquiti UniFi Network | HTTPS REST API | [v0.6.14](https://github.com/mechubsec/rustunifimcp/releases/tag/v0.6.14) | ![status](https://img.shields.io/badge/status-alpha-orange) |
+| [`rustjunosmcp`](https://github.com/mechubsec/rustjunosmcp) | Juniper Junos / SRX | NETCONF over SSH (`rustnetconf`) | [v3.2.2](https://github.com/mechubsec/rustjunosmcp/releases/tag/v3.2.2) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
+| [`rustpanosmcp`](https://github.com/mechubsec/rustpanosmcp) | Palo Alto PAN-OS | HTTPS XML-API | [v0.18.0](https://github.com/mechubsec/rustpanosmcp/releases/tag/v0.18.0) | ![status](https://img.shields.io/badge/status-beta-yellow) |
+| [`rustproxmoxmcp`](https://github.com/mechubsec/rustproxmoxmcp) | Proxmox VE | HTTPS REST API | [v1.1.2](https://github.com/mechubsec/rustproxmoxmcp/releases/tag/v1.1.2) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
+| [`rustsdcmcp`](https://github.com/mechubsec/rustsdcmcp) | Juniper Security Director Cloud | HTTPS REST API | [v1.0.0](https://github.com/mechubsec/rustsdcmcp/releases/tag/v1.0.0) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
+| [`rustmistmcp`](https://github.com/mechubsec/rustmistmcp) | HPE Juniper Mist | HTTPS REST API | [v0.7.1](https://github.com/mechubsec/rustmistmcp/releases/tag/v0.7.1) | ![status](https://img.shields.io/badge/status-alpha-orange) |
+| [`rustunifimcp`](https://github.com/mechubsec/rustunifimcp) | Ubiquiti UniFi Network | HTTPS REST API | [v0.10.0](https://github.com/mechubsec/rustunifimcp/releases/tag/v0.10.0) | ![status](https://img.shields.io/badge/status-beta-yellow) |
 | [`rustfortimcp`](https://github.com/mechubsec/rustfortimcp) | Fortinet FortiGate | HTTPS REST API | unreleased | ![status](https://img.shields.io/badge/status-planned-lightgrey) |
-| [`rustopnsmcp`](https://github.com/mechubsec/rustopnsmcp) | OPNsense | HTTPS REST API | unreleased | ![status](https://img.shields.io/badge/status-planned-lightgrey) |
+| [`rustopnsmcp`](https://github.com/mechubsec/rustopnsmcp) | OPNsense | HTTPS REST API | [v1.0.0](https://github.com/mechubsec/rustopnsmcp/releases/tag/v1.0.0) | ![status](https://img.shields.io/badge/status-beta-yellow) |
 | [`mecfeedmcp`](https://github.com/mechubsec/mecfeedmcp) | Threat-intel feeds (PAN-OS EDL, SRX, FortiGate, OPNsense) | Firewalls pull a versioned HTTPS feed | unreleased | ![status](https://img.shields.io/badge/status-planned-lightgrey) |
 
 Each server keeps only its vendor transport and tools; everything above the
 device boundary comes from `mecmcp`, so a hardening fix lands once and reaches
-every server on its next release. Status reflects honest maturity: only
-`rustjunosmcp` is tagged stable, and all run in the maintainer's lab, not
-production.
+every server on its next release. Status reflects honest maturity:
+`rustjunosmcp`, `rustproxmoxmcp` and `rustsdcmcp` are tagged stable, and all run
+in the maintainer's lab, not production.
 
 
 ## Status
