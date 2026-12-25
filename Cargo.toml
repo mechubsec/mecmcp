@@ -21,7 +21,7 @@ globset    = "0.4"
 hmac       = "0.13"
 metrics    = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
-quick-xml  = "0.42"
+quick-xml  = "0.43"
 # Require russh >=0.66.1 (0.66 gates the NIST ECDH kex behind `kex-ecdh`) for three reasons:
 # 1. CVE-2026-68930 mitigation (SSH handshake vulnerability in 0.62.0-0.62.4)
 # 2. PublicKeyOrCertificate API required by the host-key verification handler (added in 0.63)
