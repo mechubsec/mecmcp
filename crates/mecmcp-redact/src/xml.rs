@@ -17,7 +17,7 @@ use crate::denylist::{
 use crate::profile::Opts;
 use crate::shape::looks_like_secret_value;
 use quick_xml::events::attributes::Attribute;
-use quick_xml::events::{BytesRef, BytesStart, BytesText, Event};
+use quick_xml::events::{BytesComment, BytesRef, BytesStart, BytesText, Event};
 use quick_xml::name::QName;
 use quick_xml::{Reader, Writer};
 use std::borrow::Cow;
@@ -221,10 +221,11 @@ fn redact_impl(
                     Some(markup_scan) => markup_scan(&redact_comment(&e)),
                     None => redact_comment(&e),
                 };
+                let escaped = escape_text(&redacted);
+                let comment = BytesComment::new(&escaped)
+                    .map_err(|_| RedactError::InvalidXml("`-->` inside a comment".to_string()))?;
                 writer
-                    .write_event(Event::Comment(BytesText::from_escaped(escape_text(
-                        &redacted,
-                    ))))
+                    .write_event(Event::Comment(comment))
                     .map_err(|e| RedactError::InvalidXml(e.to_string()))?;
             }
             other => {
@@ -870,6 +871,34 @@ another line</output>"#;
                 xml
             );
         }
+    }
+
+    #[test]
+    fn comment_secrets_are_masked_and_the_comment_stays_closed() {
+        for (input, want) in [
+            ("<o><!--$9$FAKEcomment--></o>", "<o><!--[REDACTED]--></o>"), // gitleaks:allow -- fabricated Junos $9$ fixture, not a real secret
+            (
+                "<o><!--FAKEcomment ## SECRET-DATA--></o>", // gitleaks:allow -- fabricated fixture
+                "<o><!--[REDACTED]## SECRET-DATA--></o>",
+            ),
+            // Nothing secret: escaped, otherwise kept.
+            (
+                "<o><!-- a -- > <b> & c --><p>d</p></o>",
+                "<o><!-- a -- &gt; &lt;b&gt; &amp; c --><p>d</p></o>",
+            ),
+        ] {
+            assert_eq!(redact(input).unwrap(), want);
+        }
+        // A scan result holding `-->` must not end the comment early and
+        // turn the rest of it into markup.
+        let scan = |_: &str| "x --><leak/>".to_string();
+        let got = redact_with(
+            "<o><!--c--></o>",
+            &|_| false,
+            &|_| SessionWaiver::Never,
+            &scan,
+        );
+        assert_eq!(got.unwrap(), "<o><!--x --&gt;&lt;leak/&gt;--></o>");
     }
 
     #[test]
