@@ -292,6 +292,7 @@ fn load_rejects_separator_in_approver() {
     let state = StateFile {
         operations: BTreeMap::new(),
         change_sets,
+        owed_results: Default::default(),
     };
     // Version 3: the last schema whose approvals used the `|`-joined encoding.
     write_legacy_state_file(&path, 3, &state);
@@ -368,6 +369,7 @@ fn load_rejects_separator_in_owner() {
     let state = StateFile {
         operations: BTreeMap::new(),
         change_sets,
+        owed_results: Default::default(),
     };
     // Version 3: the last schema whose approvals used the `|`-joined encoding.
     write_legacy_state_file(&path, 3, &state);
@@ -503,6 +505,7 @@ fn load_accepts_clean_approval() {
     let state = StateFile {
         operations: BTreeMap::new(),
         change_sets,
+        owed_results: Default::default(),
     };
     write_state_for_test(&path, &state, LIMIT).unwrap();
 
@@ -656,6 +659,7 @@ fn a_legacy_approval_migrates_to_v4_and_still_verifies() {
     let state = StateFile {
         operations: BTreeMap::new(),
         change_sets,
+        owed_results: Default::default(),
     };
     // Schema v1, as LXC 960 holds today.
     write_legacy_state_file(&path, 1, &state);

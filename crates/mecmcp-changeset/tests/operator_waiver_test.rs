@@ -265,6 +265,7 @@ fn v3_waiver_round_trip_and_version_dependence() {
     let mut state = ChangesetState {
         operations: BTreeMap::new(),
         change_sets: BTreeMap::new(),
+        owed_results: Default::default(),
     };
     state
         .change_sets

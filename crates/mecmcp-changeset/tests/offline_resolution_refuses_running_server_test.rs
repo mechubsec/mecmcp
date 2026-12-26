@@ -54,6 +54,7 @@ fn resolution_is_refused_and_the_file_is_untouched_while_a_server_holds_it() {
     let seed_state = ChangesetState {
         operations,
         change_sets: BTreeMap::new(),
+        owed_results: Default::default(),
     };
     let limits = OperationLimits::default();
     write_state_for_test(&state_path, &seed_state, limits.max_state_bytes).unwrap();
@@ -108,6 +109,7 @@ fn resolution_succeeds_once_the_server_is_gone() {
     let seed_state = ChangesetState {
         operations,
         change_sets: BTreeMap::new(),
+        owed_results: Default::default(),
     };
     let limits = OperationLimits::default();
     write_state_for_test(&state_path, &seed_state, limits.max_state_bytes).unwrap();

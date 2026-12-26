@@ -1,7 +1,7 @@
 //! Atomic persistence of changeset state with schema versioning.
 
 use crate::{
-    ChangeSetRecord, OperationRecord,
+    ChangeSetRecord, LifecycleState, OperationRecord,
     digest::{
         compute_approval_digest_legacy, compute_approval_digest_v4, compute_approval_digest_v5,
         compute_waiver_digest, compute_waiver_digest_v3, validate_fingerprint,
@@ -9,6 +9,7 @@ use crate::{
         verify_approval_digest_v8,
     },
 };
+use mecmcp_audit::recorder::EvidenceRecorder;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
 
@@ -44,6 +45,93 @@ pub struct ChangesetState {
     /// Change sets by change-set ID.
     #[serde(default)]
     pub change_sets: BTreeMap<String, ChangeSetRecord>,
+    /// Evidence results still owed, by operation ID. An entry can outlive its
+    /// operation once the result is known.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub owed_results: BTreeMap<String, OwedResult>,
+}
+
+/// An apply intent that has no result receipt yet, with what the receipt needs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwedResult {
+    /// Request that asked for the commit.
+    pub request_id: String,
+    /// Change-set ID, or the operation ID for an operation without one.
+    pub change_set_id: String,
+    /// Device name.
+    pub device: String,
+    /// Principal that applied the change.
+    pub principal: String,
+    /// Plan digest, empty when the operation had no change set.
+    pub diff_hash: String,
+    /// The commit call returned an error, so a later discard proves nothing.
+    #[serde(default)]
+    pub commit_errored: bool,
+    /// Set once the outcome is known but the receipt was refused.
+    #[serde(default)]
+    pub result: Option<OwedOutcome>,
+}
+
+/// The known outcome of a commit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwedOutcome {
+    /// Whether the change is on the device.
+    pub succeeded: bool,
+    /// Why not; empty on success.
+    pub error: String,
+}
+
+impl OwedResult {
+    /// The outcome an operation in `state` proves, if it proves one.
+    pub(crate) fn outcome_for(state: LifecycleState) -> Option<OwedOutcome> {
+        let (succeeded, error) = match state {
+            LifecycleState::Committed => (true, ""),
+            LifecycleState::Discarded => (false, "the change was not kept on the device"),
+            _ => return None,
+        };
+        Some(OwedOutcome {
+            succeeded,
+            error: error.to_owned(),
+        })
+    }
+
+    /// Hands the receipt to the recorder. `false` leaves it owed: the refusal is
+    /// logged and `result` keeps the outcome for the next start.
+    pub(crate) fn record(&mut self, evidence: &EvidenceRecorder, outcome: OwedOutcome) -> bool {
+        let written = if self.diff_hash.is_empty() {
+            evidence.result_receipt(
+                &self.request_id,
+                &self.change_set_id,
+                &self.device,
+                &self.principal,
+                outcome.succeeded,
+                &outcome.error,
+            )
+        } else {
+            evidence.result_receipt_with_diff_hash(
+                &self.request_id,
+                &self.change_set_id,
+                &self.device,
+                &self.principal,
+                &self.diff_hash,
+                outcome.succeeded,
+                &outcome.error,
+            )
+        };
+        let Err(error) = written else {
+            return true;
+        };
+        tracing::error!(
+            %error,
+            request_id = %self.request_id,
+            change_set_id = %self.change_set_id,
+            "a result receipt could not be persisted; it is still owed"
+        );
+        self.result = Some(outcome);
+        false
+    }
 }
 
 /// On-disk state format with version header.
@@ -104,7 +192,7 @@ pub fn read_state_with_key(
     let on_disk: OnDiskChangesetState = serde_json::from_slice(bytes)
         .map_err(|error| PersistenceError::new(format!("invalid changeset state JSON: {error}")))?;
 
-    if !(1..=10).contains(&on_disk.version) {
+    if !(1..=11).contains(&on_disk.version) {
         return Err(PersistenceError::new(format!(
             "unsupported changeset state version {}",
             on_disk.version
@@ -230,6 +318,21 @@ pub fn validate_state_with_key(
         if url::Url::parse(&record.endpoint).is_err() || record.actions.is_empty() {
             return Err(PersistenceError::new(
                 "changeset state operation is missing endpoint/action metadata",
+            ));
+        }
+    }
+
+    for (id, owed) in &state.owed_results {
+        validate_operation_id(id)?;
+        // Without its operation, nothing could ever supply a missing outcome.
+        if owed.request_id.is_empty()
+            || owed.change_set_id.is_empty()
+            || owed.device.is_empty()
+            || owed.principal.is_empty()
+            || (owed.result.is_none() && !state.operations.contains_key(id))
+        {
+            return Err(PersistenceError::new(
+                "changeset state contains an inconsistent owed result",
             ));
         }
     }
@@ -833,7 +936,9 @@ pub(crate) fn write_state(
         .change_sets
         .values()
         .any(|cs| cs.approval.as_ref().is_some_and(|a| a.digest_version >= 8));
-    let version = if plan_bound_approvals_need_v10 {
+    let version = if !state.owed_results.is_empty() {
+        11
+    } else if plan_bound_approvals_need_v10 {
         10
     } else if verified_proposer_needs_v9 {
         9
@@ -860,6 +965,7 @@ pub(crate) fn write_state(
         state: ChangesetState {
             operations: state.operations.clone(),
             change_sets: state.change_sets.clone(),
+            owed_results: state.owed_results.clone(),
         },
     })
     .map_err(|error| {

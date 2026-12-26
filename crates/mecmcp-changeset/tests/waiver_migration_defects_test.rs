@@ -109,6 +109,7 @@ fn defect_4_edited_reason_is_rejected_on_load() {
     let state = ChangesetState {
         operations: BTreeMap::new(),
         change_sets,
+        owed_results: Default::default(),
     };
 
     // Write as version 2 (legacy)
@@ -214,6 +215,7 @@ fn defect_5_both_approver_and_waived_is_rejected() {
     let state = ChangesetState {
         operations: BTreeMap::new(),
         change_sets,
+        owed_results: Default::default(),
     };
 
     // Write as version 2

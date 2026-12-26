@@ -3,12 +3,14 @@
 use crate::lifecycle::{ApplyHandle, change_set_transition_allowed};
 use crate::{
     lifecycle::{ChangeSetState, LifecycleState},
-    persistence::{ChangesetState, PersistenceError, read_state_with_key, write_state},
-    records::{ChangeSetRecord, OperationRecord},
+    persistence::{
+        ChangesetState, OwedOutcome, OwedResult, PersistenceError, read_state_with_key, write_state,
+    },
+    records::{ChangeSetRecord, OperationRecord, WaiverKind},
     state_lock::StateFileLock,
     types::OperationLimits,
 };
-use mecmcp_audit::recorder::EvidenceRecorder;
+use mecmcp_audit::{Attribution, recorder::EvidenceRecorder};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -40,6 +42,15 @@ fn is_pending(state: ChangeSetState) -> bool {
 /// restart recovery assigns to anything caught mid-apply.
 pub(crate) fn is_expirable(state: ChangeSetState) -> bool {
     matches!(state, ChangeSetState::Planned | ChangeSetState::Approved)
+}
+
+/// Whether lab mode, and not a person or an operator exception, approved this.
+fn approved_by_lab_mode(record: &ChangeSetRecord) -> bool {
+    record
+        .approval
+        .as_ref()
+        .and_then(|approval| approval.waived.as_ref())
+        .is_some_and(|waiver| waiver.kind == WaiverKind::LabMode)
 }
 
 /// Error type for coordinator operations.
@@ -213,6 +224,39 @@ impl ApprovalDigestKey {
     }
 }
 
+/// What an operation update says about an owed result.
+pub(crate) enum Settlement {
+    /// Only the new lifecycle state.
+    Observed,
+    /// The commit call got the device's answer.
+    Answered(OwedOutcome),
+    /// The commit call returned an error.
+    CommitErrored,
+}
+
+/// Before an operation leaves the store: keep a result that is already known,
+/// give up one that can no longer be learned.
+fn release_owed_result(state: &mut ChangesetState, id: &str) {
+    let Some(owed) = state.owed_results.get_mut(id) else {
+        return;
+    };
+    if owed.result.is_none() {
+        owed.result = state
+            .operations
+            .get(id)
+            .and_then(|record| OwedResult::outcome_for(record.state));
+    }
+    if owed.result.is_some() {
+        return;
+    }
+    tracing::warn!(
+        operation_id = id,
+        request_id = %owed.request_id,
+        "removing an operation whose outcome is unknown; its evidence chain ends at apply intent"
+    );
+    state.owed_results.remove(id);
+}
+
 /// Changeset coordinator managing in-memory state, endpoint locks, and persistence.
 ///
 /// This coordinator is vendor-agnostic and manages the lifecycle of operations and
@@ -272,10 +316,38 @@ impl ChangesetCoordinator {
     /// single writer per `(tier, server_id)`, and sharing one coordinator's
     /// recorder with another would fork it — a fork verifies as two valid
     /// chains rather than as an error (ssdf#47).
+    ///
+    /// Also writes the results still owed for operations settled while no
+    /// recorder could be told: before a crash, or by offline resolution.
     #[must_use]
     pub fn with_evidence(mut self, recorder: Arc<EvidenceRecorder>) -> Self {
+        self.write_owed_results(&recorder);
         self.evidence = Some(recorder);
         self
+    }
+
+    fn write_owed_results(&mut self, evidence: &EvidenceRecorder) {
+        let state = self.state.get_mut();
+        let operations = &state.operations;
+        let mut changed = false;
+        state.owed_results.retain(|id, owed| {
+            let Some(outcome) = owed.result.clone().or_else(|| {
+                operations
+                    .get(id)
+                    .and_then(|record| OwedResult::outcome_for(record.state))
+            }) else {
+                return true;
+            };
+            changed = true;
+            !owed.record(evidence, outcome)
+        });
+        if !changed {
+            return;
+        }
+        let snapshot = state.clone();
+        if let Err(error) = self.persist_locked(&snapshot) {
+            tracing::error!(%error, "written result receipts could not be marked as such");
+        }
     }
 
     /// The evidence recorder, if this coordinator has one.
@@ -757,9 +829,16 @@ impl ChangesetCoordinator {
 
         // Evict terminal records if at capacity
         if state.operations.len() >= self.limits.max_operations {
-            state
+            let terminal: Vec<String> = state
                 .operations
-                .retain(|_, record| !record.state.terminal());
+                .iter()
+                .filter(|(_, record)| record.state.terminal())
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in terminal {
+                release_owed_result(&mut state, &id);
+                state.operations.remove(&id);
+            }
         }
 
         if state.operations.len() >= self.limits.max_operations {
@@ -808,18 +887,79 @@ impl ChangesetCoordinator {
 
     /// Updates an existing operation record.
     ///
+    /// Settling an operation whose result receipt is owed (`Committed` or
+    /// `Discarded`) writes the receipt.
+    ///
     /// On persistence failure, the in-memory update is rolled back to the previous value.
     ///
     /// # Errors
     ///
     /// Returns an error if persistence fails.
     pub async fn update(&self, record: OperationRecord) -> Result<(), CoordinatorError> {
+        self.update_settling(record, Settlement::Observed).await
+    }
+
+    /// Persists the `Committing` transition and, with a recorder attached, the
+    /// result it now owes, in one write.
+    pub(crate) async fn begin_commit(
+        &self,
+        record: OperationRecord,
+        attribution: &Attribution,
+    ) -> Result<(), CoordinatorError> {
+        if self.evidence.is_none() {
+            return self.update(record).await;
+        }
         let mut state = self.state.lock().await;
         let id = record.id.clone();
+        let change_set = record
+            .change_set_id
+            .as_ref()
+            .and_then(|change_set_id| state.change_sets.get(change_set_id));
+        let owed = OwedResult {
+            request_id: attribution.request_id.to_string(),
+            change_set_id: record.change_set_id.clone().unwrap_or_else(|| id.clone()),
+            device: record.device.clone(),
+            principal: attribution.principal.to_string(),
+            diff_hash: change_set.map_or_else(String::new, |set| set.digest.clone()),
+            commit_errored: false,
+            result: None,
+        };
         let previous = state.operations.insert(id.clone(), record);
+        let previous_owed = state.owed_results.insert(id.clone(), owed);
 
-        // Roll back on persist failure
         if let Err(error) = self.persist_locked(&state) {
+            state.owed_results.remove(&id);
+            if let Some(previous_owed) = previous_owed {
+                state.owed_results.insert(id.clone(), previous_owed);
+            }
+            if let Some(previous) = previous {
+                state.operations.insert(id, previous);
+            }
+            return Err(error);
+        }
+
+        Ok(())
+    }
+
+    /// [`update`](Self::update), told what the commit call itself returned.
+    pub(crate) async fn update_settling(
+        &self,
+        record: OperationRecord,
+        settlement: Settlement,
+    ) -> Result<(), CoordinatorError> {
+        let mut state = self.state.lock().await;
+        let id = record.id.clone();
+        let new_state = record.state;
+        let previous = state.operations.insert(id.clone(), record);
+        // Under the state lock, so concurrent settlements give one receipt. The
+        // receipt goes out before the state write, which can fail on a full disk.
+        let dropped = self.settle_owed_result(&mut state, &id, new_state, settlement);
+
+        // Roll back on persist failure. A written receipt stays written.
+        if let Err(error) = self.persist_locked(&state) {
+            if let Some(owed) = dropped {
+                state.owed_results.insert(id.clone(), owed);
+            }
             match previous {
                 Some(previous) => {
                     state.operations.insert(id, previous);
@@ -834,12 +974,46 @@ impl ChangesetCoordinator {
         Ok(())
     }
 
+    /// Returns a marker dropped without a receipt, for the caller to restore if
+    /// the state write fails.
+    fn settle_owed_result(
+        &self,
+        state: &mut ChangesetState,
+        id: &str,
+        new_state: LifecycleState,
+        settlement: Settlement,
+    ) -> Option<OwedResult> {
+        let owed = state.owed_results.get_mut(id)?;
+        let outcome = match settlement {
+            Settlement::Answered(outcome) => outcome,
+            Settlement::CommitErrored => {
+                owed.commit_errored = true;
+                return None;
+            }
+            // Already known means already handed to the recorder, which retries.
+            Settlement::Observed if owed.result.is_some() => return None,
+            // Reverting the candidate does not show whether the errored commit landed.
+            Settlement::Observed
+                if owed.commit_errored && new_state == LifecycleState::Discarded =>
+            {
+                return state.owed_results.remove(id);
+            }
+            Settlement::Observed => OwedResult::outcome_for(new_state)?,
+        };
+        if owed.record(self.evidence()?, outcome) {
+            state.owed_results.remove(id);
+        }
+        None
+    }
+
     /// Removes an operation record.
     ///
     /// Persistence failures are logged but do not error; the operation is removed from
-    /// memory regardless.
+    /// memory regardless. An owed result whose outcome is already known is kept for
+    /// the next start; one whose outcome is unknown is given up, with a warning.
     pub async fn remove(&self, operation_id: &str) {
         let mut state = self.state.lock().await;
+        release_owed_result(&mut state, operation_id);
         state.operations.remove(operation_id);
         if let Err(error) = self.persist_locked(&state) {
             // Log the error but do not fail the remove operation
@@ -952,9 +1126,13 @@ impl ChangesetCoordinator {
         for (id, existing) in &mut state.change_sets {
             // Two deadlines can retire a record: its own approval TTL, and the
             // expiry of the waiver that approved it (#284). The second is
-            // checked through the same predicate the apply gate uses.
+            // checked through the same predicate the apply gate uses. So can
+            // switching lab mode off: the claim refuses its approvals then, and
+            // not every server can cancel a record that would block the slot.
             if is_expirable(existing.state)
-                && (existing.expires_at_unix <= now || crate::apply::waiver_lapsed(existing, now))
+                && (existing.expires_at_unix <= now
+                    || crate::apply::waiver_lapsed(existing, now)
+                    || (approved_by_lab_mode(existing) && !self.lab_mode()))
             {
                 retired.push((id.clone(), existing.state));
                 existing.state = ChangeSetState::Expired;
@@ -1133,7 +1311,10 @@ impl ChangesetCoordinator {
     /// # Errors
     ///
     /// Returns an error if the change set is unknown, belongs to another
-    /// device, is not `Approved`, or if persistence fails. A claim whose
+    /// device, is not `Approved`, or if persistence fails. Also when the
+    /// approval no longer counts: past the change set's deadline or its
+    /// waiver's (the record becomes `Expired`), or given by lab mode while lab
+    /// mode is off (the record stays `Approved`). A claim whose
     /// persistence fails is deliberately **not** rolled back; see the comment
     /// at that branch for why keeping it is the fail-closed choice.
     pub async fn claim_change_set_for_apply(
@@ -1164,6 +1345,28 @@ impl ChangesetCoordinator {
                     "change set is {:?}, not Approved; it cannot be claimed for apply",
                     record.state
                 ),
+            ));
+        }
+
+        // The approval has to count now, not only when it was given. Checked
+        // here because servers that drive their own apply only pass this point.
+        let now = crate::changeset::now_unix()?;
+        if now >= record.expires_at_unix || crate::apply::waiver_lapsed(record, now) {
+            if let Some(expired) = state.change_sets.get_mut(id) {
+                expired.state = ChangeSetState::Expired;
+            }
+            // Not rolled back on failure: the clock refuses this record either way.
+            self.persist_locked(&state)?;
+            return Err(CoordinatorError::new(
+                "change_set_id",
+                "approval expired before apply; plan the operation again",
+            ));
+        }
+        if approved_by_lab_mode(record) && !self.lab_mode() {
+            return Err(CoordinatorError::new(
+                "change_set_id",
+                "change set was approved by a lab-mode waiver, but lab mode is not enabled on \
+                 this deployment",
             ));
         }
 

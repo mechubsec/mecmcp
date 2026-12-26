@@ -604,13 +604,41 @@ impl EvidenceRecorder {
         succeeded: bool,
         error: &str,
     ) -> Result<(), SpoolError> {
-        let context = self.context_for(changeset_id);
+        let diff_hash = self.context_for(changeset_id).diff_hash;
+        self.result_receipt_with_diff_hash(
+            request_id,
+            changeset_id,
+            device_id,
+            principal,
+            &diff_hash,
+            succeeded,
+            error,
+        )
+    }
+
+    /// [`result_receipt`](Self::result_receipt) for a caller that kept the plan's
+    /// digest itself, as one must to report a result learned after a restart.
+    ///
+    /// # Errors
+    ///
+    /// As [`result_receipt`](Self::result_receipt).
+    #[allow(clippy::too_many_arguments)]
+    pub fn result_receipt_with_diff_hash(
+        &self,
+        request_id: &str,
+        changeset_id: &str,
+        device_id: &str,
+        principal: &str,
+        diff_hash: &str,
+        succeeded: bool,
+        error: &str,
+    ) -> Result<(), SpoolError> {
         self.append(EvidenceRecord::ResultReceipt(ResultReceipt {
             request_id: request_id.to_owned(),
             changeset_id: changeset_id.to_owned(),
             device_id: device_id.to_owned(),
             principal: principal.to_owned(),
-            diff_hash: context.diff_hash,
+            diff_hash: diff_hash.to_owned(),
             timestamp: now(),
             run_id: String::new(),
             server_id: String::new(),

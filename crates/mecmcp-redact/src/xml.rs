@@ -113,7 +113,10 @@ fn redact_impl(
     let mut reader = Reader::from_str(input);
     reader.config_mut().trim_text(false);
     let mut writer = Writer::new(Cursor::new(Vec::new()));
-    let mut tag_stack: Vec<Vec<u8>> = Vec::new();
+    let mut tag_stack: Vec<OpenElement> = Vec::new();
+    let open_element = |name: Vec<u8>, parent: Option<&OpenElement>| {
+        OpenElement::new(name, parent, extra_exact_elem, exempt_elem, opts)
+    };
     // quick-xml chunks element text at every entity/character reference,
     // reporting `&#x73;ecret` as `Text("")`, `GeneralRef("#x73;")`,
     // `Text("ecret")` — three events for one node, split wherever the
@@ -137,36 +140,21 @@ fn redact_impl(
             event,
             Event::Text(_) | Event::GeneralRef(_) | Event::CData(_)
         ) {
-            flush_text_run(
-                &mut writer,
-                &mut text_run,
-                &tag_stack,
-                extra_exact_elem,
-                exempt_elem,
-                opts,
-                scan,
-            )?;
+            flush_text_run(&mut writer, &mut text_run, &tag_stack, scan)?;
         }
         match event {
             Event::Eof => {
                 if let Some(unclosed) = tag_stack.last() {
                     return Err(RedactError::InvalidXml(format!(
                         "unclosed element <{}>",
-                        String::from_utf8_lossy(unclosed)
+                        String::from_utf8_lossy(&unclosed.name)
                     )));
                 }
                 break;
             }
             Event::Start(e) => {
-                tag_stack.push(local_name(e.name()).to_vec());
-                let rewritten = redact_attributes(
-                    &e,
-                    &tag_stack,
-                    extra_exact_elem,
-                    exempt_elem,
-                    opts,
-                    markup_scan,
-                )?;
+                tag_stack.push(open_element(local_name(e.name()), tag_stack.last()));
+                let rewritten = redact_attributes(&e, &tag_stack, extra_exact_elem, markup_scan)?;
                 writer
                     .write_event(Event::Start(rewritten))
                     .map_err(|e| RedactError::InvalidXml(e.to_string()))?;
@@ -179,15 +167,8 @@ fn redact_impl(
                 // element name on the empty form fails to redact its own
                 // attributes even though the non-empty `<community
                 // name="..."></community>` form does (N4).
-                tag_stack.push(local_name(e.name()));
-                let rewritten = redact_attributes(
-                    &e,
-                    &tag_stack,
-                    extra_exact_elem,
-                    exempt_elem,
-                    opts,
-                    markup_scan,
-                )?;
+                tag_stack.push(open_element(local_name(e.name()), tag_stack.last()));
+                let rewritten = redact_attributes(&e, &tag_stack, extra_exact_elem, markup_scan)?;
                 tag_stack.pop();
                 writer
                     .write_event(Event::Empty(rewritten))
@@ -320,103 +301,122 @@ pub(crate) fn validate(input: &str) -> Result<(), RedactError> {
     }
 }
 
-/// Whether any element currently open (not just the immediate parent) is a
-/// denylisted key — a Junos SNMP community landing in `<name>` under
-/// `<community>`, or a PSK in `<ascii-text>` under `<pre-shared-key>`, both
-/// have a *grandparent*, not a parent, that names the secret — or matches
-/// `extra_exact_elem` (see [`redact_with`]).
-///
-/// The per-ancestor BGP exemption below agrees with
-/// `json::looks_like_bgp_community_value`'s scope exactly: it checks that a
-/// `bgp` element is strictly above the `community` element, not merely open
-/// anywhere in the stack, and only accepts the `member`/`members` child
-/// shape rather than any child element name. The exemption only ever
-/// applies to a shared-denylist match, never to `extra_exact_elem` — a
-/// vendor profile opting an element name into `extra_exact_elem` treats it
-/// as unconditionally sensitive.
-///
-/// `opts` gates which profile exemptions are consulted at all — see
-/// [`crate::profile::Profile::with_bgp_route_communities`] and
-/// [`crate::profile::Profile::with_session_config_values`].
-///
-/// `exempt_elem` is the Junos keyword waiver (see [`redact_with`]): an
-/// exempt name does not make an empty or numeric value secret. It does not
-/// replace the profile session flag, which uses [`is_inert_session_value`]'s
-/// 12-digit bound and stays off unless the profile opts in.
-fn any_ancestor_secret(
-    tag_stack: &[Vec<u8>],
-    value: &str,
-    extra_exact_elem: &dyn Fn(&str) -> bool,
-    exempt_elem: &dyn Fn(&str) -> SessionWaiver,
-    opts: Opts,
-) -> bool {
-    tag_stack.iter().enumerate().any(|(i, name)| {
-        let name = String::from_utf8_lossy(name);
-        if extra_exact_elem(&name) {
-            return true;
-        }
-        if !is_denylisted_key(&name) {
-            return false;
-        }
-        if opts.session_config_values
-            && is_session_config_name(&name)
-            && is_inert_session_value(value)
-        {
-            return false;
-        }
-        // Value-aware waiver: an exempt element name (a closed vendor
-        // keyword) does not make an empty or numeric value secret, but any
-        // other text under it still is.
-        if exempt_elem(&name).waives(value) {
-            return false;
-        }
-        !(opts.bgp_route_communities && is_bgp_route_community_ancestor(tag_stack, i, value))
-    })
+/// Why an element's name makes the values under it secret, and which benign
+/// values it waives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct NameRule {
+    /// The profile's session-config exemption applies: see
+    /// [`crate::Profile::with_session_config_values`].
+    session_config: bool,
+    /// The Junos keyword waiver (see [`redact_with`]).
+    waiver: SessionWaiver,
 }
 
-/// Whether the denylisted ancestor at `tag_stack[i]` is a BGP route-community
-/// element exempted from redaction — the XML counterpart of
-/// `json::looks_like_bgp_community_value`'s scope.
+impl NameRule {
+    fn makes_secret(self, value: &str) -> bool {
+        !(self.session_config && is_inert_session_value(value)) && !self.waiver.waives(value)
+    }
+}
+
+/// An open element, with everything its name says about the values under it
+/// worked out once, when it opens. Asking every ancestor's name again for
+/// every value made deeply nested input take quadratic time.
+struct OpenElement {
+    /// Only for the error on an unclosed element: read it for no value.
+    name: Vec<u8>,
+    /// Set when this element's own name is secret-bearing.
+    rule: Option<NameRule>,
+    /// The distinct rules of this element and all its ancestors: a handful at
+    /// most, whatever the depth.
+    rules: Vec<NameRule>,
+    /// This element or an ancestor is a `bgp` scope.
+    in_bgp: bool,
+    /// A `community` strictly under a `bgp` scope, in a profile that opted in.
+    /// A `bgp` element inside `community` does not count.
+    bgp_community: bool,
+    /// A `member`/`members` element, the one child a [`bgp_community`] may
+    /// hold its value in.
+    ///
+    /// [`bgp_community`]: OpenElement::bgp_community
+    is_member: bool,
+}
+
+impl OpenElement {
+    /// `extra_exact_elem` treats a name as unconditionally sensitive, so no
+    /// exemption applies to it.
+    fn new(
+        name: Vec<u8>,
+        parent: Option<&OpenElement>,
+        extra_exact_elem: &dyn Fn(&str) -> bool,
+        exempt_elem: &dyn Fn(&str) -> SessionWaiver,
+        opts: Opts,
+    ) -> Self {
+        let text = String::from_utf8_lossy(&name);
+        let extra = extra_exact_elem(&text);
+        let rule = if extra {
+            Some(NameRule {
+                session_config: false,
+                waiver: SessionWaiver::Never,
+            })
+        } else {
+            is_denylisted_key(&text).then(|| NameRule {
+                session_config: opts.session_config_values && is_session_config_name(&text),
+                waiver: exempt_elem(&text),
+            })
+        };
+        let mut rules = parent.map_or_else(Vec::new, |parent| parent.rules.clone());
+        if let Some(rule) = rule
+            && !rules.contains(&rule)
+        {
+            rules.push(rule);
+        }
+        let parent_in_bgp = parent.is_some_and(|parent| parent.in_bgp);
+        let normalized = normalize(&text);
+        let bgp_community =
+            opts.bgp_route_communities && !extra && parent_in_bgp && normalized == "community";
+        let is_member = matches!(normalized.as_str(), "member" | "members");
+        let in_bgp = parent_in_bgp || is_bgp_scope_key(&text);
+        Self {
+            name,
+            rule,
+            rules,
+            in_bgp,
+            bgp_community,
+            is_member,
+        }
+    }
+}
+
+/// Whether any element currently open (not just the immediate parent) makes
+/// `value` secret — a Junos SNMP community landing in `<name>` under
+/// `<community>`, or a PSK in `<ascii-text>` under `<pre-shared-key>`, both
+/// have a *grandparent*, not a parent, that names the secret.
 ///
-/// Exempt only when all of these hold:
-/// - `tag_stack[i]` is a `community` element (the same bare field name an
-///   SNMP community string uses — see [`is_bgp_community_tag`]'s doc);
-/// - a `bgp` scope element is an ancestor *of that `community` element*
-///   (`tag_stack[..i]`, not the whole stack — a `bgp` element nested *inside*
-///   `community` does not count);
-/// - `value` itself looks like BGP community-tag syntax;
-/// - and `value`'s immediate container is either `<community>` directly
-///   (`i == tag_stack.len() - 1`), or exactly one `<member>`/`<members>`
-///   element nested inside it (`i + 2 == tag_stack.len()`) — any other child
-///   element name under `<community>` is not the known BGP shape and must
-///   still be redacted.
-fn is_bgp_route_community_ancestor(tag_stack: &[Vec<u8>], i: usize, value: &str) -> bool {
-    if normalize(&String::from_utf8_lossy(&tag_stack[i])) != "community" {
-        return false;
-    }
-    let under_bgp = tag_stack[..i]
-        .iter()
-        .any(|name| is_bgp_scope_key(&String::from_utf8_lossy(name)));
-    if !under_bgp || !is_bgp_community_tag(value) {
-        return false;
-    }
-    let len = tag_stack.len();
-    if i == len - 1 {
+/// The BGP route-community exemption agrees with
+/// `json::looks_like_bgp_community_value`'s scope exactly: `value` must look
+/// like BGP community-tag syntax and sit directly in a [`bgp_community`]
+/// element, or in one `<member>`/`<members>` element inside it. So only the
+/// two innermost elements can use it.
+///
+/// [`bgp_community`]: OpenElement::bgp_community
+fn any_ancestor_secret(tag_stack: &[OpenElement], value: &str) -> bool {
+    let (outer, inner) = tag_stack.split_at(tag_stack.len().saturating_sub(2));
+    if let Some(element) = outer.last()
+        && element.rules.iter().any(|rule| rule.makes_secret(value))
+    {
         return true;
     }
-    i + 2 == len
-        && matches!(
-            normalize(&String::from_utf8_lossy(&tag_stack[len - 1])).as_str(),
-            "member" | "members"
-        )
+    inner.iter().enumerate().any(|(i, element)| {
+        let holds_value = inner.get(i + 1).is_none_or(|child| child.is_member);
+        let exempt = element.bgp_community && holds_value && is_bgp_community_tag(value);
+        !exempt && element.rule.is_some_and(|rule| rule.makes_secret(value))
+    })
 }
 
 fn redact_attributes<'a>(
     start: &BytesStart<'a>,
-    tag_stack: &[Vec<u8>],
+    tag_stack: &[OpenElement],
     extra_exact_elem: &dyn Fn(&str) -> bool,
-    exempt_elem: &dyn Fn(&str) -> SessionWaiver,
-    opts: Opts,
     markup_scan: Option<&dyn Fn(&str) -> String>,
 ) -> Result<BytesStart<'a>, RedactError> {
     let mut out = BytesStart::new(start.name().as_ref().to_owned());
@@ -427,8 +427,7 @@ fn redact_attributes<'a>(
             .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|e| RedactError::InvalidXml(e.to_string()))?
             .into_owned();
-        let ancestor_is_secret =
-            any_ancestor_secret(tag_stack, &value, extra_exact_elem, exempt_elem, opts);
+        let ancestor_is_secret = any_ancestor_secret(tag_stack, &value);
         let redacted_value = if ancestor_is_secret
             || is_denylisted_key(&key)
             || extra_exact_elem(&key)
@@ -501,10 +500,7 @@ impl CharRun {
 fn flush_text_run(
     writer: &mut Writer<Cursor<Vec<u8>>>,
     text_run: &mut CharRun,
-    tag_stack: &[Vec<u8>],
-    extra_exact_elem: &dyn Fn(&str) -> bool,
-    exempt_elem: &dyn Fn(&str) -> SessionWaiver,
-    opts: Opts,
+    tag_stack: &[OpenElement],
     scan: &dyn Fn(&str) -> String,
 ) -> Result<(), RedactError> {
     let mut run = std::mem::take(text_run);
@@ -515,7 +511,7 @@ fn flush_text_run(
     let joined = &run.joined;
     let body = if run.piece_is_secret
         || looks_like_secret_value(joined)
-        || any_ancestor_secret(tag_stack, joined, extra_exact_elem, exempt_elem, opts)
+        || any_ancestor_secret(tag_stack, joined)
     {
         String::from_utf8_lossy(PLACEHOLDER).into_owned()
     } else {

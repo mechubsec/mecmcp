@@ -100,6 +100,7 @@ fn two_processes_resolving_different_operations_do_not_corrupt_or_lose_writes() 
     let seed_state = ChangesetState {
         operations,
         change_sets: BTreeMap::new(),
+        owed_results: Default::default(),
     };
     write_state_for_test(
         &state_path,

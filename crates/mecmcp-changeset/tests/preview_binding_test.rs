@@ -62,6 +62,7 @@ fn round_trip(record: ChangeSetRecord) -> Result<StateFile, String> {
     let state = StateFile {
         operations: std::collections::BTreeMap::new(),
         change_sets,
+        owed_results: Default::default(),
     };
     write_state_for_test(&path, &state, LIMIT).map_err(|e| e.to_string())?;
     read_state(&path, LIMIT).map_err(|e| e.to_string())

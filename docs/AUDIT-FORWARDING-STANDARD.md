@@ -119,6 +119,26 @@ delivery or `EvidenceService::delivery_degraded`. See
 for the full reasoning and the local-ledger-only dedup caveat versus SSDF's
 own high-water-mark guarantee.
 
+### When the result is learned late
+
+`ChangesetCoordinator::commit_operation` owes a result receipt from the moment
+it records `Committing`. It writes the receipt when the device answers, or,
+for a commit that is awaiting confirmation, detached or indeterminate, when
+`update` settles the operation as `Committed` or `Discarded`. An operation
+settled while no recorder could be told (offline resolution, a crash, a refused
+outbox) gets its receipt when `with_evidence` next runs. An unknown outcome
+writes nothing. A commit call that returned an error is not a result, and a
+later discard of its candidate writes nothing either. A duplicate receipt is
+possible only after a storage refusal or a crash. Removing an operation whose
+outcome is unknown gives the result up, with a warning.
+
+A server that runs its own commit path calls `apply_intent` and
+`result_receipt` itself, and none of this applies to it.
+
+While a result is owed the state file is version 11, which older versions
+refuse to load. Roll back only when nothing is awaiting confirmation or
+unresolved. After an outbox refusal, restart once with the outbox working.
+
 ### Why not syslog to the existing collector
 
 A syslog path — `rsyslog` `imfile` tailing the JSON file, forwarding over TCP to
