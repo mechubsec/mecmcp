@@ -102,7 +102,14 @@ pub(crate) fn scan_preserving_sessions(input: &str, scan: impl Fn(&str) -> Strin
     for line in input.split_inclusive('\n') {
         let content = line.trim_end_matches(['\n', '\r']);
         let (content, ending) = line.split_at(content.len());
-        if is_counter_row(content) || is_bfd_row(content) || is_session_xml_row(content, &scan) {
+        if content.contains("-----BEGIN ") || content.contains("-----END ") {
+            // `KEY-----` reads as a key word ending a sentence. The scan must
+            // see PEM markers as they are, or it shows the key body.
+            shielded.push_str(content);
+        } else if is_counter_row(content)
+            || is_bfd_row(content)
+            || is_session_xml_row(content, &scan)
+        {
             // Leading whitespace stays visible so the generic scan's
             // indentation-based carry (YAML blocks) still sees this line.
             let (indent, row) = content.split_at(content.len() - content.trim_start().len());
@@ -487,6 +494,8 @@ fn shield_keywords(line: &str, prefix: &str, kept: &mut Vec<String>, out: &mut S
     // shielding below applies only while no key has been seen.
     let mut seen_key = false;
     let mut seen_word = false;
+    // Every tail of a prose tail is one too, so one answer serves the line.
+    let mut in_prose = false;
     let mut rest = line;
     while !rest.is_empty() {
         let start = rest.find(is_token_char).unwrap_or(rest.len());
@@ -524,7 +533,10 @@ fn shield_keywords(line: &str, prefix: &str, kept: &mut Vec<String>, out: &mut S
                 && seen_word
                 && !seen_key
                 && after.chars().next().is_none_or(char::is_whitespace)
-                && is_prose_tail(after)
+                && {
+                    in_prose = in_prose || is_prose_tail(after);
+                    in_prose
+                }
         );
         if shield_it {
             out.push_str(&mark(prefix, kept, token));

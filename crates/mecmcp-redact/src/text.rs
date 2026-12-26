@@ -16,15 +16,23 @@
 //! counterexample. Over-redacting the rest of the line is the accepted cost.
 
 use crate::denylist::is_denylisted_key;
-use crate::shape::{is_pem_begin, is_pem_end, looks_like_secret_value};
+use crate::shape::{is_pem_begin, is_pem_label, looks_like_secret_value};
+use std::collections::HashMap;
 
 const PLACEHOLDER: &str = "[REDACTED]";
+const SECRET_DATA: &str = "## SECRET-DATA";
+const DASHES: &str = "-----";
+const PEM_BEGIN: &str = "-----BEGIN ";
+const PEM_END: &str = "-----END ";
 
 /// Redact a block of unstructured text.
 #[must_use]
 pub fn redact(input: &str) -> String {
     let mut out: Vec<String> = Vec::new();
-    let mut in_pem = false;
+    // Label of the PEM block that is open, if any.
+    let mut pem: Option<&str> = None;
+    let last_ends = last_pem_ends(input);
+    let mut offset = 0;
     // X1: `key: |` / `key: >` YAML block-scalar carry state — once a
     // denylisted key opens a block scalar, every following line indented
     // more deeply than the key line is its value, however many lines it
@@ -37,6 +45,56 @@ pub fn redact(input: &str) -> String {
     let mut carry_allows_seq = false;
     for line in input.split('\n') {
         let trimmed = line.trim().trim_end_matches('\r');
+        offset += line.len() + 1;
+        let line_end = offset - 1;
+
+        if let Some(label) = pem {
+            // The end marker can share its line with the last of the body and
+            // with whatever closes the value (`-----END ...-----"; password X`).
+            if let Some((start, end)) = pem_marker(line, PEM_END, Some(label)) {
+                let (marker, rest) = line.split_at(end);
+                let marker = if marker[..start].trim().is_empty() {
+                    marker
+                } else {
+                    &marker[start..]
+                };
+                // Under a secret key's block, what follows is still its value,
+                // and text right behind the marker may be more of the body.
+                let is_glued = rest
+                    .trim_start()
+                    .starts_with(|c: char| c.is_alphanumeric() || c == '+' || c == '/');
+                let is_value = block_scalar_indent.is_some() && !rest.trim().is_empty();
+                let rest_shown = if is_glued || is_value {
+                    PLACEHOLDER.to_string()
+                } else {
+                    redact_line(rest)
+                };
+                out.push(format!("{marker}{rest_shown}"));
+                // Its closing dashes can open the next block.
+                let ends_again = last_ends.get(label) >= Some(&offset);
+                if !(is_glued && ends_again) {
+                    pem = opened_pem(&line[end - DASHES.len()..], line_end, &last_ends);
+                }
+                continue;
+            }
+            // R2 (mecmcp#458 re-review): a closing `</untrusted-device-content
+            // id="...">` tag ends an open PEM body too, even without a
+            // matching END line. Otherwise redacting text that is already
+            // wrapped by `Untrusted::render_tagged` — device text that
+            // contains an unterminated BEGIN line — drops the closing tag
+            // along with the (fake) body, leaving the untrusted block open.
+            // `render_tagged` escapes a forged closing tag inside the body
+            // (`escape_for_tag`), so a literal line in this exact shape can
+            // only be the real tag the wrapper emitted, never device text.
+            if trimmed.starts_with("</untrusted-device-content id=\"") {
+                pem = None;
+                out.push(line.to_string());
+                continue;
+            }
+            // Body lines of an open PEM block are dropped; the single
+            // placeholder was already pushed when the block opened.
+            continue;
+        }
 
         if let Some(indent) = block_scalar_indent {
             let is_blank = trimmed.is_empty();
@@ -57,6 +115,7 @@ pub fn redact(input: &str) -> String {
                 block_scalar_indent = None;
             } else if is_comment {
                 out.push(redact_line(line));
+                pem = opened_pem(line, line_end, &last_ends);
                 continue;
             } else if is_blank {
                 // Blank lines inside a block scalar are part of its value in
@@ -66,36 +125,13 @@ pub fn redact(input: &str) -> String {
             } else {
                 let prefix = &line[..indent_len(line)];
                 out.push(format!("{prefix}{PLACEHOLDER}"));
+                pem = opened_pem(line, line_end, &last_ends);
                 continue;
             }
         }
 
-        if in_pem {
-            if is_pem_end(trimmed) {
-                in_pem = false;
-                out.push(line.to_string());
-                continue;
-            }
-            // R2 (mecmcp#458 re-review): a closing `</untrusted-device-content
-            // id="...">` tag ends an open PEM body too, even without a
-            // matching END line. Otherwise redacting text that is already
-            // wrapped by `Untrusted::render_tagged` — device text that
-            // contains an unterminated BEGIN line — drops the closing tag
-            // along with the (fake) body, leaving the untrusted block open.
-            // `render_tagged` escapes a forged closing tag inside the body
-            // (`escape_for_tag`), so a literal line in this exact shape can
-            // only be the real tag the wrapper emitted, never device text.
-            if trimmed.starts_with("</untrusted-device-content id=\"") {
-                in_pem = false;
-                out.push(line.to_string());
-                continue;
-            }
-            // Body lines of an open PEM block are dropped; the single
-            // placeholder was already pushed when the block opened.
-            continue;
-        }
         if is_pem_begin(trimmed) {
-            in_pem = true;
+            pem = opened_pem(line, line_end, &last_ends);
             out.push(line.to_string());
             out.push(PLACEHOLDER.to_string());
             continue;
@@ -118,8 +154,98 @@ pub fn redact(input: &str) -> String {
             }
         }
         out.push(redact_line(line));
+        pem = opened_pem(line, line_end, &last_ends);
     }
     out.join("\n")
+}
+
+/// Byte range of the first well-formed `-----BEGIN/END <label>-----` on `line`,
+/// or the first with exactly this `label`.
+fn pem_marker(line: &str, opening: &str, label: Option<&str>) -> Option<(usize, usize)> {
+    line.match_indices(opening).find_map(|(start, _)| {
+        let from = start + opening.len();
+        let to = from + line[from..].find(DASHES)?;
+        let found = &line[from..to];
+        (is_pem_label(found) && label.is_none_or(|label| label == found))
+            .then_some((start, to + DASHES.len()))
+    })
+}
+
+/// Label of the PEM block that starts in `part` and does not end there. `part`
+/// is the end of a line, which stops at `line_end` in the input.
+///
+/// Prose can mention a header (`no -----BEGIN CERTIFICATE----- found`), and must
+/// not hide the rest of the document. Only a lower-case word behind the header
+/// counts as prose, and only when no end marker for it follows.
+fn opened_pem<'a>(
+    part: &'a str,
+    line_end: usize,
+    last_ends: &HashMap<&str, usize>,
+) -> Option<&'a str> {
+    let offset = line_end - part.len();
+    let mut cursor = 0;
+    loop {
+        let (start, end) = pem_marker(&part[cursor..], PEM_BEGIN, None)?;
+        let label = &part[cursor + start + PEM_BEGIN.len()..cursor + end - DASHES.len()];
+        cursor += end;
+        let after = &part[cursor..];
+        if last_ends.get(label) >= Some(&(offset + cursor)) {
+            // Its end marker is on this line or on a later one.
+            let Some((_, closed)) = pem_marker(after, PEM_END, Some(label)) else {
+                return Some(label);
+            };
+            cursor += closed - DASHES.len();
+        } else if !is_prose(after) {
+            return Some(label);
+        }
+    }
+}
+
+/// Whether `after` goes on in words: a space, then a word in lower case. The
+/// body of a key never does.
+fn is_prose(after: &str) -> bool {
+    let word = after.split_whitespace().next().unwrap_or_default();
+    let word = word.trim_end_matches(['.', ',', ';', ':']);
+    after.starts_with([' ', '\t'])
+        && (1..=20).contains(&word.len())
+        && word.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// Where the last end marker of each label starts.
+fn last_pem_ends(input: &str) -> HashMap<&str, usize> {
+    let mut ends = HashMap::new();
+    let mut cursor = 0;
+    while let Some((start, end)) = pem_marker(&input[cursor..], PEM_END, None) {
+        let label = cursor + start + PEM_END.len()..cursor + end - DASHES.len();
+        ends.insert(&input[label], cursor + start);
+        cursor += end;
+    }
+    ends
+}
+
+/// Byte ranges of every PEM block that starts on `line`, header included, up to
+/// its end marker or the end of the line.
+fn pem_spans(line: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut cursor = 0;
+    while let Some(begin) = line[cursor..].find(PEM_BEGIN) {
+        let begin = cursor + begin;
+        // Text glued to the header may belong to the secret.
+        let start = cursor
+            + line[cursor..begin]
+                .trim_end_matches(|c: char| !c.is_whitespace() && !"\"'=:,>({[".contains(c))
+                .len();
+        let label_start = begin + PEM_BEGIN.len();
+        let closed = line[label_start..].find(DASHES).and_then(|length| {
+            let label = &line[label_start..label_start + length];
+            let (_, end) = pem_marker(&line[label_start..], PEM_END, Some(label))?;
+            Some(label_start + end)
+        });
+        spans.push((start, closed.unwrap_or(line.len())));
+        let Some(end) = closed else { break };
+        cursor = end - DASHES.len();
+    }
+    spans
 }
 
 /// Byte length of the leading run of spaces/tabs on `line`.
@@ -153,10 +279,19 @@ fn is_yaml_block_scalar_marker(tail: &str) -> bool {
 }
 
 fn redact_line(line: &str) -> String {
-    if let Some(idx) = line.find("## SECRET-DATA") {
-        let (prefix, suffix) = line.split_at(idx);
-        return format!("{}{}", redact_value_span(prefix, true), suffix);
+    if let Some((prefix, suffix)) = line.split_once(SECRET_DATA) {
+        // Nothing normally follows the marker, but it must not hide a value.
+        return format!(
+            "{}{SECRET_DATA}{}",
+            redact_value_span(prefix, true),
+            redact_unmarked(suffix)
+        );
     }
+    redact_unmarked(line)
+}
+
+/// Redact a line, or the part of it behind a `## SECRET-DATA` marker.
+fn redact_unmarked(line: &str) -> String {
     // Keep `-`/`_` attached to the token: they're intra-key separators
     // (`private_key`, `pre-shared-key`) that `is_denylisted_key` normalizes
     // away itself. Splitting on them here would break a compound key into
@@ -188,14 +323,14 @@ fn redact_value_span(line: &str, force: bool) -> String {
     // from being silently skipped whenever a key happens to match earlier on
     // the same line.
     if force {
-        let key_spans = denylisted_key_spans(line);
+        let key_span = denylisted_key_span(line);
         // S2: when no denylisted key was found on a forced line (a `##
         // SECRET-DATA` marker with an unrecognized field name, say), every
         // quoted span must still be redacted regardless of shape — the old
         // unconditional quoted-span fallback this replaced is exactly the
         // backstop `## SECRET-DATA` exists for, and it must not fail open.
-        let no_keyed_value = key_spans.is_empty();
-        let mut spans = key_spans;
+        let no_keyed_value = key_span.is_none();
+        let mut spans = Vec::from_iter(key_span);
         spans.extend(shape_matching_spans(line));
         if no_keyed_value {
             spans.extend(quoted_content_spans(line));
@@ -339,16 +474,13 @@ fn subtoken_spans(line: &str, start: usize, end: usize) -> Vec<(usize, usize)> {
 /// past one token at a time, so the only fail-closed choice is to stop
 /// trying to guess where the value ends.
 fn first_value_start(line: &str, tokens: &[(usize, usize)], from: usize) -> Option<usize> {
-    let j = (from..tokens.len()).find(|&j| {
-        let (s, e) = tokens[j];
-        line[s..e].chars().any(|c| c.is_ascii_alphanumeric())
-    })?;
-    let (s, e) = tokens[j];
-    if is_value_type_keyword(&line[s..e]) {
-        first_value_start(line, tokens, j + 1)
-    } else {
-        Some(s)
-    }
+    tokens[from..]
+        .iter()
+        .find(|&&(s, e)| {
+            let token = &line[s..e];
+            token.chars().any(|c| c.is_ascii_alphanumeric()) && !is_value_type_keyword(token)
+        })
+        .map(|&(s, _)| s)
 }
 
 /// Replace every `line[start..end]` in `spans` with [`PLACEHOLDER`], keeping
@@ -356,21 +488,20 @@ fn first_value_start(line: &str, tokens: &[(usize, usize)], from: usize) -> Opti
 /// to a span with no separating whitespace — a Junos statement terminator or
 /// hierarchy brace is not part of the secret.
 ///
-/// Overlapping spans are tolerated: sorting by `(start, Reverse(end))` before
-/// the sweep means that when two spans start at the same offset the longer
-/// one is kept and the shorter one is dropped as already covered, and any
-/// span that starts inside a span already emitted is dropped the same way.
+/// Overlapping spans are merged first. One that starts inside another can reach
+/// further (`ENC(x)password=first second`), and that tail is secret too.
 fn splice_spans(line: &str, mut spans: Vec<(usize, usize)>) -> String {
-    spans.sort_by_key(|&(start, end)| (start, std::cmp::Reverse(end)));
+    spans.sort_unstable();
+    spans.dedup_by(|next, kept| {
+        let overlaps = next.0 < kept.1 || next.0 == kept.0;
+        if overlaps {
+            kept.1 = kept.1.max(next.1);
+        }
+        overlaps
+    });
     let mut result = String::with_capacity(line.len());
     let mut cursor = 0;
     for (start, end) in spans {
-        if start < cursor {
-            // Overlapping with an already-spliced span (e.g. two denylisted
-            // keys on the same line, each redacting to the end of it) —
-            // already covered.
-            continue;
-        }
         let value = &line[start..end];
         let core_len = value.trim_end_matches([';', ',', '{', '}']).len();
         let punct_start = start + core_len;
@@ -383,26 +514,23 @@ fn splice_spans(line: &str, mut spans: Vec<(usize, usize)>) -> String {
     result
 }
 
-/// Find every denylisted key token on `line` and return the span from the
-/// start of its value to the **end of the line** (X1) — for `key=value`,
-/// `key: value` / `key:value`, and bare `key value` forms. A line can carry
-/// more than one `k=v` pair (`psk=X password=Y`), and every one must be
-/// found, not just the first; each redacts to the end of the line
-/// regardless, so overlap between them is harmless and expected.
+/// Find the first denylisted key token on `line` that has a value and return
+/// the span from the start of that value to the **end of the line** (X1) — for
+/// `key=value`, `key: value` / `key:value`, and bare `key value` forms.
+///
+/// The first is enough. No later key's value starts before it, so the span
+/// covers them all. Likewise, when no value follows a key, none follows any
+/// later key. Stopping there keeps a line of repeated keys linear.
 ///
 /// Each whitespace token is additionally split on [`SUBTOKEN_SPLIT_CHARS`]
 /// before the `=`/`:` scan (R3), so a key buried inside a compound token
 /// (`url=...&password=X`, `{"password":"X"}`) is still found, not just a key
-/// that is the entire token. Returns an empty `Vec` when no denylisted key
-/// token is found this way.
-fn denylisted_key_spans(line: &str) -> Vec<(usize, usize)> {
+/// that is the entire token.
+fn denylisted_key_span(line: &str) -> Option<(usize, usize)> {
     let tokens = whitespace_token_spans(line);
-    let mut spans: Vec<(usize, usize)> = Vec::new();
     for (i, &(s, e)) in tokens.iter().enumerate() {
-        let mut matched_sep = false;
         for (ss, se) in subtoken_spans(line, s, e) {
             let text = &line[ss..se];
-            let mut matched_this_subtoken = false;
             for sep in ['=', ':'] {
                 let Some(rel) = text.find(sep) else {
                     continue;
@@ -411,8 +539,6 @@ fn denylisted_key_spans(line: &str) -> Vec<(usize, usize)> {
                 if !is_denylisted_key(key_part) {
                     continue;
                 }
-                matched_sep = true;
-                matched_this_subtoken = true;
                 let value_start = ss + rel + 1;
                 let has_value_here = line[value_start..e]
                     .chars()
@@ -423,25 +549,14 @@ fn denylisted_key_spans(line: &str) -> Vec<(usize, usize)> {
                     // just this whitespace token — `password=X more words`
                     // is a real multi-word secret shape, not `X` followed by
                     // unrelated content.
-                    spans.push((value_start, line.len()));
-                } else if let Some(vstart) = first_value_start(line, &tokens, i + 1) {
-                    // `key=`/`key:` with nothing but structural punctuation
-                    // after it in this token (`password=`, `password={`):
-                    // the value starts at the next non-punctuation token, if
-                    // there is one, and runs to the end of the line.
-                    spans.push((vstart, line.len()));
+                    return Some((value_start, line.len()));
                 }
-                break;
+                // `key=`/`key:` with nothing but structural punctuation
+                // after it in this token (`password=`, `password={`):
+                // the value starts at the next non-punctuation token, if
+                // there is one, and runs to the end of the line.
+                return first_value_start(line, &tokens, i + 1).map(|start| (start, line.len()));
             }
-            if matched_this_subtoken {
-                // The value span above already extends to the end of the
-                // line, so later sub-tokens of the same token have nothing
-                // left to contribute.
-                break;
-            }
-        }
-        if matched_sep {
-            continue;
         }
         // Y2: a separator attached directly to the key with no whitespace
         // (`password->X`, `password|X`) must not be normalized away together
@@ -455,19 +570,15 @@ fn denylisted_key_spans(line: &str) -> Vec<(usize, usize)> {
         // `"password"->X`, `$h->{password}->X`), so walk every identifier
         // run in the token, not just the first.
         if let Some(run_end) = attached_value_key_end(&line[s..e]) {
-            spans.push((s + run_end, line.len()));
-            continue;
+            return Some((s + run_end, line.len()));
         }
         // Bare key token, no `=`/`:` attached to it.
         let bare_key = line[s..e].trim_end_matches([':', ';']);
-        if !bare_key.is_empty()
-            && is_denylisted_key(bare_key)
-            && let Some(vstart) = first_value_start(line, &tokens, i + 1)
-        {
-            spans.push((vstart, line.len()));
+        if !bare_key.is_empty() && is_denylisted_key(bare_key) {
+            return first_value_start(line, &tokens, i + 1).map(|start| (start, line.len()));
         }
     }
-    spans
+    None
 }
 
 /// Z2: within one whitespace token, find the first `[A-Za-z0-9_-]` run that
@@ -569,7 +680,7 @@ fn userinfo_password_spans(line: &str) -> Vec<(usize, usize)> {
 /// outright without matching unrelated words — so they are only treated as
 /// secret-bearing when they follow a `snmp-server user` clause on the same
 /// line, and each redacts to the end of the line like any other X1 match.
-fn snmpv3_auth_priv_spans(line: &str) -> Vec<(usize, usize)> {
+fn snmpv3_auth_priv_span(line: &str) -> Option<(usize, usize)> {
     let tokens = whitespace_token_spans(line);
     // Y3: tokenize rather than matching the literal substring
     // `"snmp-server user"` — that missed different case (`SNMP-SERVER USER`)
@@ -582,22 +693,21 @@ fn snmpv3_auth_priv_spans(line: &str) -> Vec<(usize, usize)> {
             && line[s1..e1].eq_ignore_ascii_case("user")
     });
     if !has_snmp_user {
-        return Vec::new();
+        return None;
     }
-    let mut spans = Vec::new();
-    for (i, &(s, e)) in tokens.iter().enumerate() {
-        let text = &line[s..e];
-        if (text.eq_ignore_ascii_case("auth") || text.eq_ignore_ascii_case("priv"))
-            && let Some(vstart) = first_value_start(line, &tokens, i + 1)
-        {
-            spans.push((vstart, line.len()));
-        }
-    }
-    spans
+    // The first one is enough, as in `denylisted_key_span`.
+    tokens
+        .iter()
+        .position(|&(s, e)| {
+            let text = &line[s..e];
+            text.eq_ignore_ascii_case("auth") || text.eq_ignore_ascii_case("priv")
+        })
+        .and_then(|i| first_value_start(line, &tokens, i + 1))
+        .map(|start| (start, line.len()))
 }
 
 /// Union of every quoted span and every whitespace token on `line` that
-/// itself looks like a secret value (S3), plus the URL-userinfo (X3) and
+/// itself looks like a secret value (S3), plus the PEM, URL-userinfo (X3) and
 /// SNMPv3 auth/priv (X2) passes: all run independently rather than the
 /// first match short-circuiting the rest, since a line can carry more than
 /// one shape-matching value and only some of them are quoted or keyed
@@ -614,14 +724,28 @@ fn shape_matching_spans(line: &str) -> Vec<(usize, usize)> {
             spans.push((start, end));
         }
     }
+    spans.extend(pem_spans(line));
     spans.extend(userinfo_password_spans(line));
-    spans.extend(snmpv3_auth_priv_spans(line));
+    spans.extend(snmpv3_auth_priv_span(line));
     spans
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The key's value starts inside a span another pass already masked, and
+    /// runs past it.
+    #[test]
+    fn a_keyed_value_overlapping_a_masked_token_is_masked_to_the_end() {
+        for line in [
+            "$9$abc/password=fake-one fake-two", // gitleaks:allow -- fabricated $9$ fixture
+            "ENC(x)token=fake-one fake-two",
+        ] {
+            let got = redact(line);
+            assert!(!got.contains("fake-"), "{got}");
+        }
+    }
 
     #[test]
     fn denylisted_key_with_quoted_value_is_redacted() {
@@ -1043,7 +1167,7 @@ mod tests {
 
     // --- T1 (mecmcp#386 re-review, regression from R3/S1): a keyed value
     // that *starts* with a SUBTOKEN_SPLIT_CHARS character (`password=&X`)
-    // has an empty sub-token after the `=`, so `denylisted_key_spans`
+    // has an empty sub-token after the `=`, so `denylisted_key_span`
     // mistook the value for absent and redacted the *next whitespace
     // token* instead, leaking the real secret in plain sight. ---
 

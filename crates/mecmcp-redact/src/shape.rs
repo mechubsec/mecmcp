@@ -88,16 +88,32 @@ pub fn line_has_secret_data_marker(line: &str) -> bool {
     line.contains("## SECRET-DATA")
 }
 
-/// Whether `trimmed` opens a PEM block: `-----BEGIN <TYPE>-----`.
+/// Whether `trimmed` is a PEM header and nothing else: `-----BEGIN <TYPE>-----`.
 #[must_use]
 pub fn is_pem_begin(trimmed: &str) -> bool {
-    trimmed.starts_with("-----BEGIN ") && trimmed.ends_with("-----")
+    is_pem_marker(trimmed, "-----BEGIN ")
 }
 
-/// Whether `trimmed` closes a PEM block: `-----END <TYPE>-----`.
+/// Whether `trimmed` is a PEM footer and nothing else: `-----END <TYPE>-----`.
 #[must_use]
 pub fn is_pem_end(trimmed: &str) -> bool {
-    trimmed.starts_with("-----END ") && trimmed.ends_with("-----")
+    is_pem_marker(trimmed, "-----END ")
+}
+
+fn is_pem_marker(trimmed: &str, opening: &str) -> bool {
+    trimmed
+        .strip_prefix(opening)
+        .and_then(|rest| rest.strip_suffix("-----"))
+        .is_some_and(is_pem_label)
+}
+
+/// Whether `label` can name a PEM block (`RSA PRIVATE KEY`). A one-line key also
+/// starts and ends with dashes, but has more of them in between.
+pub(crate) fn is_pem_label(label: &str) -> bool {
+    label.len() <= 256
+        && !label.contains("-----")
+        && !label.contains('\n')
+        && label.chars().any(|c| c.is_ascii_alphanumeric())
 }
 
 #[cfg(test)]
