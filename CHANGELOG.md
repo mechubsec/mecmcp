@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-26
+
 ### Security
 
 - `mecmcp-redact`: a line that repeats a word such as `authentication-key` tens of thousands of
