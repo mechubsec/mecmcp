@@ -174,3 +174,149 @@ fn tampered_embedded_signature_is_rejected() {
         "the report should name the signature as the problem: {stdout}"
     );
 }
+
+/// Runs the verifier and asserts that it fails, naming `violation_type`.
+fn assert_fails_with(fixture: &Fixture, violation_type: &str) {
+    let output = run_verify(fixture);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(!stdout.contains("PASSED"), "{stdout}");
+    assert!(stdout.contains(violation_type), "{stdout}");
+}
+
+/// Replaces the manifest's server list.
+fn write_servers(fixture: &Fixture, servers: serde_json::Value) {
+    let manifest = serde_json::json!({
+        "run_id": RUN_ID,
+        "cutoff": "2026-09-28T00:00:00Z",
+        "servers": servers,
+    });
+    fs::write(&fixture.manifest_path, manifest.to_string()).unwrap();
+}
+
+/// Anyone can write a chain that is consistent in itself. Only the signature
+/// shows who wrote it, so a chain no key can check has not been verified.
+#[test]
+fn a_chain_without_a_public_key_fails() {
+    let (signing_key, verifying_key) = generate_keypair();
+    let signed = signed_segment(signing_key);
+    let mut unsigned = signed.clone();
+    unsigned.signature = None;
+
+    for segment in [signed, unsigned] {
+        let fixture = build_fixture(&segment, &verifying_key);
+        let key = fixture.pubkeys_dir.join(format!("{SERVER_ID}.pub"));
+
+        // Misnamed, as an operator slip would leave it.
+        fs::rename(&key, fixture.pubkeys_dir.join("other-server.pub")).unwrap();
+        assert_fails_with(&fixture, "No public key");
+
+        fs::remove_file(fixture.pubkeys_dir.join("other-server.pub")).unwrap();
+        assert_fails_with(&fixture, "No public key");
+    }
+}
+
+#[test]
+fn an_unsigned_segment_fails_when_the_key_is_known() {
+    let (signing_key, verifying_key) = generate_keypair();
+    let mut segment = signed_segment(signing_key);
+    segment.signature = None;
+    let fixture = build_fixture(&segment, &verifying_key);
+    assert_fails_with(&fixture, "Signature");
+}
+
+/// A manifest that expects nothing cannot show that anything is intact.
+#[test]
+fn a_manifest_that_lists_nothing_fails() {
+    let (signing_key, verifying_key) = generate_keypair();
+    let fixture = build_fixture(&signed_segment(signing_key), &verifying_key);
+
+    write_servers(&fixture, serde_json::json!([]));
+    assert_fails_with(&fixture, "lists no servers");
+
+    write_servers(
+        &fixture,
+        serde_json::json!([{"server_id": SERVER_ID, "segments": []}]),
+    );
+    assert_fails_with(&fixture, "lists no segments");
+}
+
+/// Records can be cut from a signed segment without touching its signature: the
+/// signature covers the head hash, and an empty or shortened segment can be
+/// given the same head. The record count in the manifest is what gives it away.
+#[test]
+fn deleted_or_edited_records_fail() {
+    let (signing_key, verifying_key) = generate_keypair();
+    let recorder = EvidenceRecorder::new(RecorderConfig {
+        server_id: SERVER_ID.to_string(),
+        run_id: RUN_ID.to_string(),
+        resume_from: None,
+        records_per_segment: 8,
+    })
+    .with_signing_key(signing_key);
+    for request in ["req-1", "req-2", "req-3"] {
+        recorder.proposal(request, "cs", "dev", "agent:e2e-test", "sha256:33");
+    }
+    let whole = serde_json::to_value(recorder.close_current().unwrap()).unwrap();
+    let manifest = |segments: serde_json::Value| serde_json::json!([{"server_id": SERVER_ID, "segments": segments}]);
+    let expected = serde_json::json!({
+        "segment_seq": 0, "final_seq": 2, "head_hash": whole["head_hash"],
+    });
+
+    let mut emptied = whole.clone();
+    emptied["prev_hash"] = whole["head_hash"].clone();
+    emptied["records"] = serde_json::json!([]);
+
+    let mut shortened = whole.clone();
+    shortened["prev_hash"] = whole["records"][2]["prev_hash"].clone();
+    shortened["records"] = serde_json::json!([whole["records"][2]]);
+
+    let mut relabelled = whole.clone();
+    relabelled["records"][0]["server_id"] = "someone-else".into();
+
+    let mut other_server = emptied.clone();
+    other_server["server_id"] = "someone-else".into();
+
+    for (chain, violation) in [
+        (&whole, None),
+        (&emptied, Some("Record count")),
+        (&shortened, Some("Record count")),
+        (&relabelled, Some("Record hash mismatch")),
+        (&other_server, Some("belongs to someone-else")),
+    ] {
+        let segment = serde_json::from_value(chain.clone()).unwrap();
+        let fixture = build_fixture(&segment, &verifying_key);
+        write_servers(&fixture, manifest(serde_json::json!([expected])));
+        match violation {
+            Some(violation) => assert_fails_with(&fixture, violation),
+            None => assert!(run_verify(&fixture).status.success()),
+        }
+    }
+
+    // A signed head replayed in an empty segment the manifest does not list.
+    let mut replayed = emptied;
+    replayed["segment_seq"] = 1.into();
+    let segment = serde_json::from_value(whole.clone()).unwrap();
+    let fixture = build_fixture(&segment, &verifying_key);
+    write_servers(&fixture, manifest(serde_json::json!([expected])));
+    fs::write(
+        fixture.chains_dir.join(format!("{SERVER_ID}.jsonl")),
+        format!("{whole}\n{replayed}\n"),
+    )
+    .unwrap();
+    assert_fails_with(&fixture, "Record count");
+
+    // Listing an entry twice would inflate the counts.
+    let segment = serde_json::from_value(whole).unwrap();
+    let fixture = build_fixture(&segment, &verifying_key);
+    let server = manifest(serde_json::json!([expected]))[0].clone();
+    for servers in [
+        serde_json::json!([server, server]),
+        manifest(serde_json::json!([expected, expected])),
+    ] {
+        write_servers(&fixture, servers);
+        let output = run_verify(&fixture);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("twice"));
+    }
+}

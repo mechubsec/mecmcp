@@ -15,8 +15,14 @@
 //!   - `server_id`: The audit server identifier
 //!   - `segments`: Array of segment manifests, each containing:
 //!     - `segment_seq`: Segment sequence number (0-based)
-//!     - `final_seq`: Final record sequence in this segment
+//!     - `final_seq`: Index of the last record in this segment (0-based), so
+//!       a segment holds `final_seq + 1` records
 //!     - `head_hash`: The segment head hash (sha256:...)
+//!
+//! Every server needs a `<server_id>.pub` file in `--pubkeys` and at least one
+//! listed segment. The manifest itself is not signed, and it alone says where a
+//! chain starts and ends and how many records it holds: keep it, and the public
+//! keys, where the people being audited cannot change them.
 //!
 //! Example manifest:
 //!
@@ -160,6 +166,43 @@ pub enum Violation {
         /// Error message.
         error: String,
     },
+    /// The segment does not hold as many records as the manifest expects.
+    #[serde(rename = "record_count_mismatch")]
+    RecordCountMismatch {
+        /// Audit server identifier.
+        server_id: String,
+        /// Segment sequence number.
+        segment_seq: u64,
+        /// Record count from the manifest (`final_seq` + 1).
+        expected: u64,
+        /// Records present.
+        actual: u64,
+    },
+    /// The chain file of one server holds a segment of another.
+    #[serde(rename = "wrong_server")]
+    WrongServer {
+        /// Audit server identifier the file is for.
+        server_id: String,
+        /// Segment sequence number.
+        segment_seq: u64,
+        /// Server identifier in the segment.
+        actual: String,
+    },
+    /// No public key for this server, so nothing shows who wrote its chain.
+    #[serde(rename = "missing_public_key")]
+    MissingPublicKey {
+        /// Audit server identifier.
+        server_id: String,
+    },
+    /// The manifest lists no servers, so there is nothing to verify.
+    #[serde(rename = "empty_manifest")]
+    EmptyManifest,
+    /// The manifest lists no segments for this server.
+    #[serde(rename = "no_segments_expected")]
+    NoSegmentsExpected {
+        /// Audit server identifier.
+        server_id: String,
+    },
     /// Device commit references request_id not found in audit records.
     #[serde(rename = "orphaned_device_commit")]
     OrphanedDeviceCommit {
@@ -202,7 +245,7 @@ pub struct VerificationResult {
 /// Verification summary statistics.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Summary {
-    /// Number of servers verified.
+    /// Number of servers with a chain and a key to check it against.
     pub servers_verified: usize,
     /// Total segments verified.
     pub segments_verified: usize,
@@ -346,6 +389,7 @@ fn print_usage(program: &str) {
     eprintln!("  --chains <dir>              Directory containing server chain files");
     eprintln!("  --manifest <file>           Run manifest JSON file");
     eprintln!("  --pubkeys <dir>             Directory containing server public keys");
+    eprintln!("                              (one <server_id>.pub per server in the manifest)");
     eprintln!();
     eprintln!("Optional arguments:");
     eprintln!("  --device-log <file>         Device commit log for join verification");
@@ -383,14 +427,36 @@ fn verify_run(
     }
 
     let mut violations = Vec::new();
+    let mut servers_verified = 0;
     let mut total_segments = 0;
     let mut total_records = 0;
     let mut expected_segments_count = 0;
 
+    // Expecting nothing must not count as a pass.
+    if manifest.servers.is_empty() {
+        violations.push(Violation::EmptyManifest);
+    }
+
     // Validate all server_ids before ANY path construction (path traversal defense)
+    let mut listed = HashSet::new();
     for server_manifest in &manifest.servers {
+        let server_id = &server_manifest.server_id;
+        if !listed.insert((server_id, None)) {
+            return Err(format!("Manifest lists server {server_id} twice").into());
+        }
+        for segment in &server_manifest.segments {
+            let seq = segment.segment_seq;
+            if !listed.insert((server_id, Some(seq))) {
+                return Err(format!("Manifest lists {server_id} seg{seq} twice").into());
+            }
+        }
         if let Err(e) = validate_server_id(&server_manifest.server_id) {
             return Err(format!("Invalid server_id in manifest: {}", e).into());
+        }
+        if server_manifest.segments.is_empty() {
+            violations.push(Violation::NoSegmentsExpected {
+                server_id: server_manifest.server_id.clone(),
+            });
         }
         expected_segments_count += server_manifest.segments.len();
     }
@@ -476,6 +542,18 @@ fn verify_run(
                 }
             };
 
+            // The head hash does not show how many records led to it.
+            let expected = seg_manifest.final_seq.saturating_add(1);
+            let actual = segment.records().len() as u64;
+            if actual != expected {
+                violations.push(Violation::RecordCountMismatch {
+                    server_id: server_manifest.server_id.clone(),
+                    segment_seq: segment.segment_seq,
+                    expected,
+                    actual,
+                });
+            }
+
             // Verify head hash matches manifest
             if segment.head_hash != seg_manifest.head_hash {
                 violations.push(Violation::HeadHashMismatch {
@@ -507,6 +585,13 @@ fn verify_run(
 
         // Verify record hashes within each segment
         for segment in segments {
+            if segment.server_id != server_manifest.server_id {
+                violations.push(Violation::WrongServer {
+                    server_id: server_manifest.server_id.clone(),
+                    segment_seq: segment.segment_seq,
+                    actual: segment.server_id.clone(),
+                });
+            }
             match verify_segment_records(segment) {
                 Ok(_) => {}
                 Err(violation) => violations.push(violation),
@@ -514,54 +599,59 @@ fn verify_run(
         }
 
         // Verify signatures
-        if let Some(pubkey) = pubkeys.get(&server_manifest.server_id) {
-            for segment in segments {
-                // The evidence pipeline now signs every segment automatically
-                // as it closes (MEC-457), embedding the signature in the
-                // segment record itself rather than requiring a separate
-                // manual export step. Prefer that embedded signature; fall
-                // back to a detached `<server>_seg<N>.sig` file for chains
-                // produced before this or by an out-of-band export.
-                let sig_b64 = if let Some(embedded) = &segment.signature {
-                    embedded.clone()
-                } else {
-                    let sig_file = chains_dir.join(format!(
-                        "{}_seg{}.sig",
-                        server_manifest.server_id, segment.segment_seq
-                    ));
+        let Some(pubkey) = pubkeys.get(&server_manifest.server_id) else {
+            violations.push(Violation::MissingPublicKey {
+                server_id: server_manifest.server_id.clone(),
+            });
+            continue;
+        };
+        servers_verified += 1;
+        for segment in segments {
+            // The evidence pipeline now signs every segment automatically
+            // as it closes (MEC-457), embedding the signature in the
+            // segment record itself rather than requiring a separate
+            // manual export step. Prefer that embedded signature; fall
+            // back to a detached `<server>_seg<N>.sig` file for chains
+            // produced before this or by an out-of-band export.
+            let sig_b64 = if let Some(embedded) = &segment.signature {
+                embedded.clone()
+            } else {
+                let sig_file = chains_dir.join(format!(
+                    "{}_seg{}.sig",
+                    server_manifest.server_id, segment.segment_seq
+                ));
 
-                    if !sig_file.exists() {
+                if !sig_file.exists() {
+                    violations.push(Violation::SignatureVerificationFailed {
+                        server_id: server_manifest.server_id.clone(),
+                        segment_seq: segment.segment_seq,
+                        pubkey_name: server_manifest.server_id.clone(),
+                        error: "Signature file not found".to_string(),
+                    });
+                    continue;
+                }
+
+                std::fs::read_to_string(&sig_file)?.trim().to_string()
+            };
+
+            match decode_signature(&sig_b64) {
+                Ok(signature) => {
+                    if let Err(e) = verify_head(segment, &signature, pubkey) {
                         violations.push(Violation::SignatureVerificationFailed {
                             server_id: server_manifest.server_id.clone(),
                             segment_seq: segment.segment_seq,
                             pubkey_name: server_manifest.server_id.clone(),
-                            error: "Signature file not found".to_string(),
-                        });
-                        continue;
-                    }
-
-                    std::fs::read_to_string(&sig_file)?.trim().to_string()
-                };
-
-                match decode_signature(&sig_b64) {
-                    Ok(signature) => {
-                        if let Err(e) = verify_head(segment, &signature, pubkey) {
-                            violations.push(Violation::SignatureVerificationFailed {
-                                server_id: server_manifest.server_id.clone(),
-                                segment_seq: segment.segment_seq,
-                                pubkey_name: server_manifest.server_id.clone(),
-                                error: format!("{}", e),
-                            });
-                        }
-                    }
-                    Err(e) => {
-                        violations.push(Violation::SignatureVerificationFailed {
-                            server_id: server_manifest.server_id.clone(),
-                            segment_seq: segment.segment_seq,
-                            pubkey_name: server_manifest.server_id.clone(),
-                            error: format!("Invalid signature encoding: {}", e),
+                            error: format!("{}", e),
                         });
                     }
+                }
+                Err(e) => {
+                    violations.push(Violation::SignatureVerificationFailed {
+                        server_id: server_manifest.server_id.clone(),
+                        segment_seq: segment.segment_seq,
+                        pubkey_name: server_manifest.server_id.clone(),
+                        error: format!("Invalid signature encoding: {}", e),
+                    });
                 }
             }
         }
@@ -588,7 +678,7 @@ fn verify_run(
         passed: violations.is_empty(),
         violations,
         summary: VerificationSummary {
-            servers_verified: manifest.servers.len(),
+            servers_verified,
             segments_verified: total_segments,
             records_verified: total_records,
             device_commits_checked,
@@ -639,6 +729,17 @@ fn load_chain_segments(
 /// Verify record hashes within a segment (recompute and compare).
 fn verify_segment_records(segment: &ClosedSegment) -> Result<(), Violation> {
     use mecmcp_audit::evidence::{ChainSegment, EvidenceRecord, append, close};
+
+    // The head of an empty segment is whatever `prev_hash` says, so a signed
+    // head from elsewhere would fit it. Servers never close an empty segment.
+    if segment.records().is_empty() {
+        return Err(Violation::RecordCountMismatch {
+            server_id: segment.server_id.clone(),
+            segment_seq: segment.segment_seq,
+            expected: 1,
+            actual: 0,
+        });
+    }
 
     // Reconstruct the segment by re-appending records
     let mut verify_seg = ChainSegment::new(
@@ -707,6 +808,22 @@ fn verify_segment_records(segment: &ClosedSegment) -> Result<(), Violation> {
             record_index: 0,
             expected: segment.head_hash.clone(),
             actual: verify_closed.head_hash.clone(),
+        });
+    }
+
+    // The envelope fields were cleared above, so compare them as stored.
+    if let Some(record_index) = verify_closed
+        .records()
+        .iter()
+        .zip(segment.records())
+        .position(|(rebuilt, stored)| rebuilt != stored)
+    {
+        return Err(Violation::RecordHashMismatch {
+            server_id: segment.server_id.clone(),
+            segment_seq: segment.segment_seq,
+            record_index,
+            expected: "envelope fields of the segment".to_string(),
+            actual: "envelope_mismatch".to_string(),
         });
     }
 
@@ -892,6 +1009,30 @@ fn format_violation(v: &Violation) -> String {
                 "Signature verification failed: {} seg{} with key {} ({})",
                 server_id, segment_seq, pubkey_name, error
             )
+        }
+        Violation::RecordCountMismatch {
+            server_id,
+            segment_seq,
+            expected,
+            actual,
+        } => {
+            format!(
+                "Record count mismatch: {server_id} seg{segment_seq} (expected {expected}, got {actual})"
+            )
+        }
+        Violation::WrongServer {
+            server_id,
+            segment_seq,
+            actual,
+        } => {
+            format!("Wrong server: {server_id} seg{segment_seq} belongs to {actual}")
+        }
+        Violation::MissingPublicKey { server_id } => {
+            format!("No public key: {server_id} (expected {server_id}.pub), signatures not checked")
+        }
+        Violation::EmptyManifest => "Manifest lists no servers, nothing was verified".to_string(),
+        Violation::NoSegmentsExpected { server_id } => {
+            format!("Manifest lists no segments for {server_id}, nothing was verified")
         }
         Violation::OrphanedDeviceCommit {
             device_id,
