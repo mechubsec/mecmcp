@@ -46,6 +46,7 @@ fn setup_state_file(operation_id: &str, state: LifecycleState) -> (tempfile::Tem
     let changeset_state = ChangesetState {
         operations,
         change_sets: BTreeMap::new(),
+        owed_results: Default::default(),
     };
 
     let limits = OperationLimits::default();

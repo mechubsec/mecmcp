@@ -65,6 +65,10 @@ name = "atomic_apply_claim_test"
 required-features = ["test-util"]
 
 [[test]]
+name = "claim_approval_validity_test"
+required-features = ["test-util"]
+
+[[test]]
 name = "task5_coordinator_test"
 required-features = ["test-util"]
 

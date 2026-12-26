@@ -5,8 +5,9 @@
 //! trait behind fingerprint guards and coordinator persistence.
 
 use crate::{
-    coordinator::{ChangesetCoordinator, CoordinatorError},
+    coordinator::{ChangesetCoordinator, CoordinatorError, Settlement},
     lifecycle::LifecycleState,
+    persistence::OwedOutcome,
     records::{OperationRecord, require_operation_fingerprint, require_operation_policy},
     transaction::{CommitOptions, CommitOutcome, DeviceTransaction, RollbackRef},
 };
@@ -690,9 +691,9 @@ impl ChangesetCoordinator {
                 })?;
         }
 
-        // Transition to Committing
+        // Transition to Committing, owing a result from the same write.
         record.state = LifecycleState::Committing;
-        self.update(record.clone()).await?;
+        self.begin_commit(record.clone(), attribution).await?;
 
         // P1-b: Perform the commit with cancellation support
         // If cancelled, return Indeterminate consistently (no detached worker survives)
@@ -731,60 +732,20 @@ impl ChangesetCoordinator {
                 if succeeded {
                     record.config_lock_held = false;
                 }
-                let receipt_device = record.device.clone();
-                let receipt_changeset = record
-                    .change_set_id
-                    .clone()
-                    .unwrap_or_else(|| operation_id.to_owned());
                 // The device answered. A failure is recorded as fully as a
                 // success — a trail that only shows what worked cannot answer
-                // the question anyone actually asks it.
-                //
-                // Written *before* the local state update, which can fail on a
-                // full disk or a permission change. Doing it after meant the `?`
-                // below returned first and the chain ended at apply intent for a
-                // commit that had reached the device: evidence of an attempt
-                // with no outcome, at precisely the moment device state and
-                // local state have diverged and someone has to go and look.
-                // The receipt describes what the device did, which local
-                // persistence cannot retract.
-                if let Some(evidence) = self.evidence() {
-                    // Unlike the intent, this cannot fail closed: the device has
-                    // already acted, and refusing afterwards would not un-act
-                    // it. The caller still gets its outcome; a trail that could
-                    // not be written is reported here rather than swallowed,
-                    // because an evidence gap that nobody hears about is the
-                    // condition this whole chain exists to make impossible.
-                    if let Err(error) = evidence.result_receipt(
-                        &attribution.request_id.to_string(),
-                        &receipt_changeset,
-                        &receipt_device,
-                        // The principal that *applied*, which need not be the
-                        // one that proposed -- two-person control exists to
-                        // make those different people.
-                        &attribution.principal.to_string(),
-                        succeeded,
-                        // Only a failure's details are an error. A successful
-                        // commit's details are warnings or a job note, and
-                        // filing those as errors hands every warning-bearing
-                        // success back to anyone filtering the trail for
-                        // failures.
-                        if succeeded {
-                            ""
-                        } else {
-                            details.as_deref().unwrap_or("")
-                        },
-                    ) {
-                        tracing::error!(
-                            %error,
-                            operation_id,
-                            "the device answered but its result receipt could not be \
-                             persisted; the evidence chain ends at apply intent"
-                        );
-                    }
-                }
-
-                self.update(record).await?;
+                // the question anyone actually asks it. Only a failure's
+                // details are an error: a successful commit's are warnings.
+                let outcome = OwedOutcome {
+                    succeeded,
+                    error: if succeeded {
+                        String::new()
+                    } else {
+                        details.clone().unwrap_or_default()
+                    },
+                };
+                self.update_settling(record, Settlement::Answered(outcome))
+                    .await?;
 
                 Ok(CommitOutcome::Reconciled {
                     succeeded,
@@ -837,7 +798,9 @@ impl ChangesetCoordinator {
                 // Commit failed before reaching the device or during execution
                 record.state = LifecycleState::Failed;
                 record.details = Some(error.to_string());
-                self.update(record).await?;
+                // Not a result: the device may or may not have committed.
+                self.update_settling(record, Settlement::CommitErrored)
+                    .await?;
                 Err(CoordinatorError::new("transaction", error.to_string()))
             }
         }
