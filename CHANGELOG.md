@@ -29,6 +29,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `mecmcp-redact`: a line that repeats a word such as `authentication-key` tens of thousands of
+  times no longer overflows the stack, which aborted the whole server. The search is now linear.
+- `mecmcp-changeset`: `claim_change_set_for_apply` refuses an approval that no longer counts: one
+  past its deadline, and one given by lab mode while lab mode is off. Servers that run their own
+  apply relied on the state alone, so such an approval could still start a change. Settling,
+  confirming or rolling back a change that already started does not depend on the deadline. Plans
+  still open when lab mode is switched off have to be planned again. A new plan retires
+  them, unless the server makes you cancel the old one first.
+- `mecmcp-redact`: deeply nested XML, and many values under a very long element name, no longer
+  take quadratic time. A nested device reply of 64 KB kept a server busy for seconds, and bigger
+  ones much longer. The output is unchanged.
+- `mecmcp-redact`: a keyed value that starts inside another masked value is masked to the end
+  of the line. `ENC(x)password=first second` used to leave `second` visible.
+- `mecmcp-redact`: a PEM private key in text output is masked wherever it starts on a line. A key
+  opened inside a quoted value, as FortiOS and Junos write it, had only its first line masked,
+  and a key on a single line was not masked at all.
+- `mecmcp-redact`: `junos::redact_text` masks PEM private keys again. Since 0.37.0 it showed the
+  body of every one, quoted or not.
+- `mecmcp-redact`: text after a `## SECRET-DATA` marker is scanned.
+- `mecmcp-redact`: a long line of Junos prose that repeats a word such as `password` no longer
+  keeps a server busy for minutes.
+- `mecmcp-verify`: a server whose public key is missing or misnamed fails verification. Its
+  signatures were skipped and the run reported `PASSED`. A manifest that lists no servers, or no
+  segments for a server, fails too. So does a segment with fewer or more records than the
+  manifest's `final_seq` says (records could be cut from a signed segment unnoticed), a segment
+  of another server, an edited record envelope, and a manifest that lists an entry twice.
+  **Runs that passed before may now fail.** If the report says `No public key`, add the missing
+  `<server_id>.pub` file and run it again. Treat any other failure as possible tampering until
+  explained.
+
+### Fixed
+
+- **mecmcp-changeset**: a commit made through `commit_operation` whose outcome
+  was learned later (confirmed, rolled back automatically, or resolved offline)
+  now gets its evidence result receipt. Before, its chain ended at apply intent.
+  See `docs/AUDIT-FORWARDING-STANDARD.md`, "When the result is learned late".
+
+### Changed
+
+- **mecmcp-changeset**: **state file version 11** while a result is owed, with a
+  new `owed_results` map; otherwise the file is written as before. **Downgrade:**
+  roll back to an older version only when no result is owed (nothing waiting for
+  confirmation or unresolved).
+- **Breaking:** `ChangesetState` struct-literal construction needs the new
+  `owed_results` field (or `..Default::default()`).
+
+### Added
+
+- **mecmcp-changeset**: `OwedResult` and `OwedOutcome`.
+- **mecmcp-audit**: `EvidenceRecorder::result_receipt_with_diff_hash`.
+
 ## [0.41.0] - 2026-12-23
 
 ### Added
