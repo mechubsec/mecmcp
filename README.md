@@ -655,7 +655,7 @@ refused at startup by 0.3.8.
 | [`PLAN.md`](PLAN.md) | Program-level extraction plan: crate map, phase sequencing, decisions, exit criteria (historical — the plan is delivered) |
 | [`ROADMAP.md`](ROADMAP.md) | What "enterprise grade" means at 150 engineers and 4,000 multi-vendor firewalls |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How `mecmcp` is put together and how a vendor server sits on top of it — the crate tiers and the request lifecycle |
-| [`docs/CRATE-MAP.md`](docs/CRATE-MAP.md) | **Start here for the whole picture.** What each of the fourteen crates does, the dependency graph, and which crates each vendor server actually consumes — with diagrams |
+| [`docs/CRATE-MAP.md`](docs/CRATE-MAP.md) | **Start here for the whole picture.** What each crate does, the dependency graph, and which crates each vendor server actually consumes — with diagrams |
 | [`docs/PACKAGING.md`](docs/PACKAGING.md) | How a mechub MCP server is delivered and installed — container base, LXC, README requirements |
 | [`docs/AUDIT-FORWARDING-STANDARD.md`](docs/AUDIT-FORWARDING-STANDARD.md) | **Standard.** How every server ships its audit trail off the host: JSON emission rules (normative) and the hash-chained ClickHouse sink (#292) |
 | [`docs/superpowers/plans/`](docs/superpowers/plans/) | Executable per-phase implementation plans |
@@ -676,7 +676,12 @@ refused at startup by 0.3.8.
 | `mecmcp-job` | Cancellable job polling: immediate first probe, capped backoff, whole-operation deadline | new — see #90 |
 | `mecmcp-http` | Outbound HTTP client: HTTPS-only, no redirects, no proxy autodiscovery (opt-in explicit proxy only), bounded concurrency, whole-request deadline, sensitive headers | new — see #90 |
 | `mecmcp-openapi` | Whole-segment path expansion and bounded pagination — rejects, never clamps | new — see #90 |
-| `mecmcp-intent` | Vendor-neutral policy/object model with per-vendor rendering | new — see ROADMAP |
+| `mecmcp-server` | Handler side: tool and target authorization, bounded results, skill serving | new — see #217 |
+| `mecmcp-scp` | SCP1 file transfer over SSH for devices without SFTP | new — see #225 |
+| `mecmcp-redact` | Masks secrets in tool output before it reaches the model | new — see #386 |
+| `mecmcp-oidc` | OIDC discovery, JWKS caching, and JWT verification | new — see #402 |
+| `mecmcp-client` | Streamable-HTTP MCP client with bounded responses and terminal-safe text | new — see #637 |
+| `mecmcp-approve` | Approver CLI: fresh OIDC login, then a reviewed approval | new — see #500 |
 
 ### Lab mode
 

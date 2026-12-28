@@ -19,7 +19,7 @@ extraction.
 
 ## 1. The crates
 
-Fourteen crates, versioned together. The workspace version is the release unit;
+Eighteen crates, versioned together. The workspace version is the release unit;
 a consumer pins one tag and gets a coherent set.
 
 ### Foundation
@@ -36,6 +36,13 @@ a consumer pins one tag and gets a coherent set.
 |---|---|
 | `mecmcp-transport` | The whole protected `/mcp` endpoint: `build_streamable_http_router`, `serve_router`, `HostOriginPolicy`, bearer middleware, rate and concurrency limits, session caps, TLS, `ToolScopePreflight`. Also `test_client::McpClient` for integration tests. |
 | `mecmcp-server` | The handler side: `authorize_call`, `authorize_tool`, `authorize_target`, `caller_from_extensions`, `filter_tools_for_scope`, and bounded result rendering (`tool_result`, `bounded_text`). |
+
+### Identity and output
+
+| Crate | What it owns |
+|---|---|
+| `mecmcp-oidc` | OIDC discovery, JWKS caching, and JWT verification. Linked only through `mecmcp-transport`'s `verified-approver` and `oauth-resource` features. |
+| `mecmcp-redact` | Masks secrets in tool output before it reaches the model: allowlisted projections for known shapes, a scrubber for free XML, JSON, and text. |
 
 ### Domain
 
@@ -56,6 +63,13 @@ a consumer pins one tag and gets a coherent set.
 | `mecmcp-openapi` | Bounded pagination and URL path expansion that rejects rather than repairs. |
 | `mecmcp-runtime` | CLI parsing and provenance, validation, TLS bootstrap, signals, graceful shutdown, token subcommands. |
 
+### Client side
+
+| Crate | What it owns |
+|---|---|
+| `mecmcp-client` | Streamable-HTTP MCP client: hardened token loading, bounded responses, and server text that cannot reach a terminal unescaped. |
+| `mecmcp-approve` | The approver CLI: a fresh OIDC login, then a reviewed approval call. |
+
 ### Dependency shape
 
 Throughout this section `──>` and `->` read **depends on**. (An earlier revision
@@ -68,40 +82,37 @@ Three crates form a spine:
 mecmcp-audit ──> mecmcp-auth ──> mecmcp-secret
 ```
 
-Seven crates depend on some subset of that spine, and on nothing else in the
-workspace:
+Around it, the rest of the workspace (edges marked `?` exist only with a feature
+enabled):
 
 ```
-mecmcp-transport  -> audit, auth
-mecmcp-server     -> audit, auth            a sibling of transport, not a layer on it
-mecmcp-changeset  -> audit, secret
-mecmcp-runtime    -> audit, auth, secret
-mecmcp-http       -> secret
+mecmcp-transport  -> audit, auth, oidc?
+mecmcp-server     -> audit, auth, redact    a sibling of transport, not a layer on it
+mecmcp-changeset  -> audit, redact, secret
+mecmcp-runtime    -> audit, auth, secret, changeset?
+mecmcp-oidc       -> http
+mecmcp-http       -> openapi, secret
+mecmcp-approve    -> client, secret
+mecmcp-client     -> secret
 mecmcp-inventory  -> secret
 mecmcp-scp        -> secret
+mecmcp-audit      -> auth, secret
+mecmcp-job        -> device
 ```
 
-Separately, touching none of the above:
-
-```
-mecmcp-job ──> mecmcp-device
-mecmcp-openapi, mecmcp-policy  — no workspace dependencies at all
-```
-
-Fifteen edges, three levels deep. **`mecmcp-server` does not depend on
+Twenty-five edges, four levels deep. **`mecmcp-server` does not depend on
 `mecmcp-transport`** — an earlier revision of this diagram drew that edge, and it
-has never existed. The two are sibling consumers of the same two foundation
-crates, which is why a consumer can take either without the other: rustjunosmcp
-and rustpanosmcp both link transport and not server.
+has never existed. The two are siblings over the same two foundation crates,
+which is why a consumer can take either without the other: rustpanosmcp links
+transport and not server.
 
-`mecmcp-secret` is the floor: **six crates depend on it directly**, and nine of
-the fourteen have some path to it — the other three arrive through the spine.
-There is no single ceiling:
-nothing in the workspace depends on `transport`, `server`, `changeset` or
-`runtime`, so those are linked by consumers rather than by each other. Four
-crates depend on nothing else here at all — `secret`, `device`, `openapi` and
-`policy`. Nothing in the tree knows a vendor's names, paths, headers, or status
-codes.
+`mecmcp-secret` is the floor: **nine crates depend on it directly**, and three
+more (`transport`, `server`, `oidc`) reach it through them. There is no single
+ceiling: nothing in the workspace depends on `transport`, `server`, `runtime`,
+`inventory`, `scp`, `job` or `approve`, so those are linked by consumers or run
+on their own. Five crates depend on nothing else here at all — `secret`,
+`device`, `openapi`, `policy` and `redact`. Nothing in the tree knows a vendor's
+names, paths, headers, or status codes.
 
 ---
 
@@ -267,7 +278,7 @@ action can touch a whole fleet; every mutation is therefore change-set gated. It
 is lab-only pending replacement of its remaining compatibility shims with
 upstream APIs shipped in one coherent release.
 
-**rustmistmcp** carries an audited catalog of 1,059 Mist operations derived from
+**rustmistmcp** carries an audited catalog of the Mist operations, derived from
 the upstream OpenAPI spec, classified by capability (ordinary read, privileged
 read, create, update, delete, execute). It was a scaffold for a long time and is
 described that way in older notes; it is not one now — it cut a production tag
