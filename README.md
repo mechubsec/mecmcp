@@ -25,14 +25,14 @@ Every mechub MCP server is built on it:
 
 | Server | Vendor | Device transport | Latest release | Status |
 |---|---|---|---|---|
-| [`rustjunosmcp`](https://github.com/mechubsec/rustjunosmcp) | Juniper Junos / SRX | NETCONF over SSH (`rustnetconf`) | [v3.3.2](https://github.com/mechubsec/rustjunosmcp/releases/tag/v3.3.2) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
-| [`rustpanosmcp`](https://github.com/mechubsec/rustpanosmcp) | Palo Alto PAN-OS | HTTPS XML-API | [v0.19.2](https://github.com/mechubsec/rustpanosmcp/releases/tag/v0.19.2) | ![status](https://img.shields.io/badge/status-beta-yellow) |
-| [`rustproxmoxmcp`](https://github.com/mechubsec/rustproxmoxmcp) | Proxmox VE | HTTPS REST API | [v1.2.1](https://github.com/mechubsec/rustproxmoxmcp/releases/tag/v1.2.1) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
-| [`rustsdcmcp`](https://github.com/mechubsec/rustsdcmcp) | Juniper Security Director Cloud | HTTPS REST API | [v1.1.1](https://github.com/mechubsec/rustsdcmcp/releases/tag/v1.1.1) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
-| [`rustmistmcp`](https://github.com/mechubsec/rustmistmcp) | HPE Juniper Mist | HTTPS REST API | [v0.8.2](https://github.com/mechubsec/rustmistmcp/releases/tag/v0.8.2) | ![status](https://img.shields.io/badge/status-alpha-orange) |
-| [`rustunifimcp`](https://github.com/mechubsec/rustunifimcp) | Ubiquiti UniFi Network | HTTPS REST API | [v0.10.1](https://github.com/mechubsec/rustunifimcp/releases/tag/v0.10.1) | ![status](https://img.shields.io/badge/status-beta-yellow) |
+| [`rustjunosmcp`](https://github.com/mechubsec/rustjunosmcp) | Juniper Junos / SRX | NETCONF over SSH (`rustnetconf`) | [![latest release](https://img.shields.io/github/v/release/mechubsec/rustjunosmcp?label=)](https://github.com/mechubsec/rustjunosmcp/releases/latest) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
+| [`rustpanosmcp`](https://github.com/mechubsec/rustpanosmcp) | Palo Alto PAN-OS | HTTPS XML-API | [![latest release](https://img.shields.io/github/v/release/mechubsec/rustpanosmcp?label=)](https://github.com/mechubsec/rustpanosmcp/releases/latest) | ![status](https://img.shields.io/badge/status-beta-yellow) |
+| [`rustproxmoxmcp`](https://github.com/mechubsec/rustproxmoxmcp) | Proxmox VE | HTTPS REST API | [![latest release](https://img.shields.io/github/v/release/mechubsec/rustproxmoxmcp?label=)](https://github.com/mechubsec/rustproxmoxmcp/releases/latest) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
+| [`rustsdcmcp`](https://github.com/mechubsec/rustsdcmcp) | Juniper Security Director Cloud | HTTPS REST API | [![latest release](https://img.shields.io/github/v/release/mechubsec/rustsdcmcp?label=)](https://github.com/mechubsec/rustsdcmcp/releases/latest) | ![status](https://img.shields.io/badge/status-stable-brightgreen) |
+| [`rustmistmcp`](https://github.com/mechubsec/rustmistmcp) | HPE Juniper Mist | HTTPS REST API | [![latest release](https://img.shields.io/github/v/release/mechubsec/rustmistmcp?label=)](https://github.com/mechubsec/rustmistmcp/releases/latest) | ![status](https://img.shields.io/badge/status-alpha-orange) |
+| [`rustunifimcp`](https://github.com/mechubsec/rustunifimcp) | Ubiquiti UniFi Network | HTTPS REST API | [![latest release](https://img.shields.io/github/v/release/mechubsec/rustunifimcp?label=)](https://github.com/mechubsec/rustunifimcp/releases/latest) | ![status](https://img.shields.io/badge/status-beta-yellow) |
 | [`rustfortimcp`](https://github.com/mechubsec/rustfortimcp) | Fortinet FortiGate | HTTPS REST API | unreleased | ![status](https://img.shields.io/badge/status-planned-lightgrey) |
-| [`rustopnsmcp`](https://github.com/mechubsec/rustopnsmcp) | OPNsense | HTTPS REST API | [v1.1.1](https://github.com/mechubsec/rustopnsmcp/releases/tag/v1.1.1) | ![status](https://img.shields.io/badge/status-beta-yellow) |
+| [`rustopnsmcp`](https://github.com/mechubsec/rustopnsmcp) | OPNsense | HTTPS REST API | [![latest release](https://img.shields.io/github/v/release/mechubsec/rustopnsmcp?label=)](https://github.com/mechubsec/rustopnsmcp/releases/latest) | ![status](https://img.shields.io/badge/status-beta-yellow) |
 | [`mecfeedmcp`](https://github.com/mechubsec/mecfeedmcp) | Threat-intel feeds (PAN-OS EDL, SRX, FortiGate, OPNsense) | Firewalls pull a versioned HTTPS feed | unreleased | ![status](https://img.shields.io/badge/status-planned-lightgrey) |
 
 Each server keeps only its vendor transport and tools; everything above the
@@ -655,7 +655,7 @@ refused at startup by 0.3.8.
 | [`PLAN.md`](PLAN.md) | Program-level extraction plan: crate map, phase sequencing, decisions, exit criteria (historical — the plan is delivered) |
 | [`ROADMAP.md`](ROADMAP.md) | What "enterprise grade" means at 150 engineers and 4,000 multi-vendor firewalls |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How `mecmcp` is put together and how a vendor server sits on top of it — the crate tiers and the request lifecycle |
-| [`docs/CRATE-MAP.md`](docs/CRATE-MAP.md) | **Start here for the whole picture.** What each of the fourteen crates does, the dependency graph, and which crates each vendor server actually consumes — with diagrams |
+| [`docs/CRATE-MAP.md`](docs/CRATE-MAP.md) | **Start here for the whole picture.** What each crate does, the dependency graph, and which crates each vendor server actually consumes — with diagrams |
 | [`docs/PACKAGING.md`](docs/PACKAGING.md) | How a mechub MCP server is delivered and installed — container base, LXC, README requirements |
 | [`docs/AUDIT-FORWARDING-STANDARD.md`](docs/AUDIT-FORWARDING-STANDARD.md) | **Standard.** How every server ships its audit trail off the host: JSON emission rules (normative) and the hash-chained ClickHouse sink (#292) |
 | [`docs/superpowers/plans/`](docs/superpowers/plans/) | Executable per-phase implementation plans |
@@ -676,7 +676,12 @@ refused at startup by 0.3.8.
 | `mecmcp-job` | Cancellable job polling: immediate first probe, capped backoff, whole-operation deadline | new — see #90 |
 | `mecmcp-http` | Outbound HTTP client: HTTPS-only, no redirects, no proxy autodiscovery (opt-in explicit proxy only), bounded concurrency, whole-request deadline, sensitive headers | new — see #90 |
 | `mecmcp-openapi` | Whole-segment path expansion and bounded pagination — rejects, never clamps | new — see #90 |
-| `mecmcp-intent` | Vendor-neutral policy/object model with per-vendor rendering | new — see ROADMAP |
+| `mecmcp-server` | Handler side: tool and target authorization, bounded results, skill serving | new — see #217 |
+| `mecmcp-scp` | SCP1 file transfer over SSH for devices without SFTP | new — see #225 |
+| `mecmcp-redact` | Masks secrets in tool output before it reaches the model | new — see #386 |
+| `mecmcp-oidc` | OIDC discovery, JWKS caching, and JWT verification | new — see #402 |
+| `mecmcp-client` | Streamable-HTTP MCP client with bounded responses and terminal-safe text | new — see #637 |
+| `mecmcp-approve` | Approver CLI: fresh OIDC login, then a reviewed approval | new — see #500 |
 
 ### Lab mode
 
