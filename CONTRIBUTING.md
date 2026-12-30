@@ -55,11 +55,11 @@ Vendor servers (`rustjunosmcp`, `rustpanosmcp`, and others being built on this f
 
 - Say so explicitly in the PR description, and call out whether it's additive or breaking.
 - If you have access to a consumer checkout, build and run its tests against your branch before asking for review. If you don't, say so in the PR so a reviewer with that access can verify it instead.
-- For a breaking change, match the level of detail README.md's version history uses for past ones (search it for "Upgrading to"): what broke, exactly what a consumer needs to change, and whether a fleet survey found anything actually affected by it.
+- For a breaking change, match the level of detail [docs/UPGRADING.md](docs/UPGRADING.md) uses for past ones: what broke, exactly what a consumer needs to change, and whether a fleet survey found anything actually affected by it.
 
 ## Cutting a release
 
-A release is a version-bump PR (search history for "release: v" commits) merged to `main`, followed by a `v<version>` tag pushed at that commit. **The tag must be annotated and signed**, not lightweight:
+A release is a version-bump PR (search history for "release: v" commits) merged to `main`, followed by a `v<version>` tag pushed at that commit. The PR also updates the tag in the README's install commands. **The tag must be annotated and signed**, not lightweight:
 
 ```sh
 git tag -s v0.25.0 -m "release: v0.25.0"

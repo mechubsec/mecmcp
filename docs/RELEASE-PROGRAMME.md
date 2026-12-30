@@ -140,7 +140,7 @@ Mechanical everywhere — no design judgement required. Roughly one day in total
 | `rustproxmoxmcp` | 4 | 1 | ~10 lines |
 | `rustsdonpremmcp` | 5 | several | |
 
-The 0.9.0 migration steps themselves are in the README's *Upgrading to 0.9.0*.
+The 0.9.0 migration steps themselves are in [*Upgrading to 0.9.0*](UPGRADING.md#upgrading-to-090).
 
 `rustmistmcp` gets a defect closed for free: its `load_http_token_store` has a
 permissive `_ => Ok(None)` arm that serves with no token store when neither

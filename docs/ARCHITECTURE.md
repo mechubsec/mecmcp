@@ -250,14 +250,14 @@ its return type.
 
 **Six** servers sit on this foundation, not the four this section listed for a
 long time. Per-crate consumption and the full matrix live in
-[`CRATE-MAP.md`](CRATE-MAP.md); this table is the shape and maturity.
+[`CRATE-MAP.md`](CRATE-MAP.md); this table is the shape. Each server's
+status is in the [server list](reference.md#servers-built-on-mecmcp).
 
 | | junos | panos | sdc | mist | proxmox | unifi |
 |---|---|---|---|---|---|---|
 | Target | Junos / SRX **devices** | **PAN-OS** | Security Director **Cloud** | **Mist** cloud | **Proxmox VE** | **UniFi** Network |
 | Outbound transport | NETCONF/SSH + SCP1 | HTTPS XML-API | HTTPS REST | HTTPS REST | HTTPS REST | HTTPS REST |
 | Credential to upstream | SSH key or password | API key | `x-api-key` / `x-oauth2-token` | `Authorization: Token …` | API token | local admin |
-| Maturity | **production** | **production** | lab tenant | lab tenant | **production** | **production** |
 | Scope axes | device glob × tool | device × tool | tenant × tool | org/site × operation | cluster × tool | controller × tool |
 | mecmcp crates | 10 | 7 | 6 | 10 | 11 | 10 |
 
@@ -274,18 +274,13 @@ leases, rate limits, audit redaction. Repo layout is flat: `rust-junosmcp`
 apply state machine that became `mecmcp-changeset`.
 
 **rustsdcmcp** fronts the SASE management plane rather than a device, so one
-action can touch a whole fleet; every mutation is therefore change-set gated. It
-is lab-only pending replacement of its remaining compatibility shims with
-upstream APIs shipped in one coherent release.
+action can touch a whole fleet; every mutation is therefore change-set gated.
 
 **rustmistmcp** carries an audited catalog of the Mist operations, derived from
 the upstream OpenAPI spec, classified by capability (ordinary read, privileged
-read, create, update, delete, execute). It was a scaffold for a long time and is
-described that way in older notes; it is not one now — it cut a production tag
-and has served live read-only traffic. Its packaging is still pre-release
-though, and it does carry a change-set write path
-(`plan_mist_change` / `approve_mist_change_set` / `apply_mist_change_set`), so
-it is neither a scaffold nor production-ready nor read-only.
+read, create, update, delete, execute). Its packaging is still pre-release,
+and it is not read-only: it carries a change-set write path
+(`plan_mist_change` / `approve_mist_change_set` / `apply_mist_change_set`).
 
 ### Why the pins differ
 

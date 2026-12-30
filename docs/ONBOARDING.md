@@ -16,22 +16,25 @@ wrong.
 
 ## 0. Pick the right server
 
-| You need to reach | Server | Status |
-|---|---|---|
-| Juniper SRX / Junos devices, directly | **rustjunosmcp** | Production |
-| Palo Alto firewalls | **rustpanosmcp** | Production |
-| Security Director Cloud (SASE portal) | **rustsdcmcp** | **Lab only** |
-| Juniper Mist cloud | **rustmistmcp** | **Lab only** — packaging pre-release |
+| You need to reach | Server |
+|---|---|
+| Juniper SRX / Junos devices, directly | **rustjunosmcp** |
+| Palo Alto firewalls | **rustpanosmcp** |
+| Security Director Cloud (SASE portal) | **rustsdcmcp** |
+| Juniper Mist cloud | **rustmistmcp** |
+| Proxmox VE | **rustproxmoxmcp** |
+| UniFi Network | **rustunifimcp** |
+| OPNsense firewalls | **rustopnsmcp** |
 
-Only the first two should be pointed at production gear. `rustsdcmcp` is fine
-against a lab tenant. `rustmistmcp` has cut a production tag and served live
-read-only tenant traffic, so it is no longer the scaffold older notes describe —
-but its packaging is explicitly **pre-release**: the TLS, Host/Origin and
+The [server list](reference.md#servers-built-on-mecmcp) gives each server's
+status. Only point a stable server at production gear, and try it in a lab first.
+Keep beta and alpha servers in a lab.
+
+`rustmistmcp`'s packaging is explicitly **pre-release**: the TLS, Host/Origin and
 bad-bearer rows of its own `PACKAGING_ACCEPTANCE.md` are unproven, and the one
-lab run used no TLS and no off-loopback bind. Keep it on a lab tenant until
-those pass.
+lab run used no TLS and no off-loopback bind.
 
-**It is not read-only.** It registers `plan_mist_change`,
+**`rustmistmcp` is not read-only.** It registers `plan_mist_change`,
 `approve_mist_change_set` and `apply_mist_change_set`, with mutations scoped to
 batch-1 WAN edge operations. Scope tokens accordingly — a grant written on the
 assumption that Mist cannot write is wrong.
@@ -332,7 +335,7 @@ now reserved.
 
 ## 3. Per-server notes
 
-### rustjunosmcp — 1.0.0, stable
+### rustjunosmcp
 
 44 tools with default features: 29 Junos (28 operations plus the `execute`
 dispatcher) and 15 SRX (`srx` feature, on by default). Build with
@@ -351,7 +354,7 @@ Beyond the common five steps:
   `add_device` and `reload_devices` at runtime. Overriding that is a site
   decision — make it consciously.
 
-### rustsdcmcp — 0.1.0, lab only
+### rustsdcmcp
 
 22 tools: 17 read, 5 mutating. Single-tenant per process; at startup the server
 verifies the credential's tenant against `expected_tenant_id` and refuses calls
@@ -368,10 +371,7 @@ Listener is loopback-only; reach it over an SSH tunnel:
 ssh -N -L 30032:127.0.0.1:30032 <host>
 ```
 
-Public release is blocked on replacing its remaining compatibility shims with
-upstream APIs landing in one coherent `mecmcp` release.
-
-### rustmistmcp — lab only, mostly-read tool surface with change-set writes
+### rustmistmcp
 
 Named tools over an audited catalog of the Mist API operations. Three of them
 are the mutating change-set path — `plan_mist_change`, `approve_mist_change_set`,
@@ -384,8 +384,6 @@ a grant naming `allowed_operations`, `actions` (capabilities), and `subjects`
 `token add` are **grantless by default** — a grant is added to `tokens.json` by
 hand, which is why the server is currently useful for reading the design rather
 than for operating anything.
-
-Do not deploy it against a production org.
 
 ---
 
