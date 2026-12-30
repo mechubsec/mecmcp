@@ -1134,7 +1134,7 @@ impl HttpClient {
             // bodies are replayable — so an HTTP/2 GOAWAY or REFUSED_STREAM would
             // silently resend a POST or PATCH that changes device configuration,
             // without the product's retry policy ever seeing the first attempt.
-            // Retry policy belongs to the consumer (see README), so this crate
+            // Retry policy belongs to the consumer (docs/reference.md), so this crate
             // makes exactly one wire attempt and lets the caller decide.
             .retry(reqwest::retry::never())
             // Dropping reqwest's "http2" feature is NOT an HTTP/1 guarantee for a
