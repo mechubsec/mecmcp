@@ -473,7 +473,7 @@ an operator setting up before credentials are provisioned.
 **`mecmcp` 0.9.0 requires `--allowed-origin` off-loopback, which is a behavior
 change.** An empty Origin allowlist is currently valid and disables Origin
 checking by design. Fleet survey on 2026-08-13 found exactly one affected
-deployment: **The Junos production guest (`rust-junosmcp`) binds `0.0.0.0` with `--allowed-host` and
+deployment: **The Junos lab guest (`rust-junosmcp`) binds `0.0.0.0` with `--allowed-host` and
 no `--allowed-origin`, and will be refused at startup on 0.9.0.** Add
 `--allowed-origin` to its drop-in override *before* installing the 0.9.0 binary.
 It is tagged `protected`: snapshot it first. The PAN-OS guests (`rust-panosmcp`)
