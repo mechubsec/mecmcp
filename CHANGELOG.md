@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.43.1] - 2027-01-01
+
 ### Fixed
 
 - `mecmcp-changeset`: after a restart, later evidence records of a saved change set carried an
