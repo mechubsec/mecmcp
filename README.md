@@ -24,14 +24,14 @@ The shared Rust crates under mechub’s MCP servers for firewalls, networks and 
 You need Rust 1.89 or newer, a C compiler, and Linux or another Unix system. mecmcp isn’t on crates.io, so add it from GitHub. Name the crates you need and keep them all on the same tag:
 
 ```bash
-cargo add --git https://github.com/mechubsec/mecmcp --tag v0.43.0 mecmcp-auth mecmcp-transport
+cargo add --git https://github.com/mechubsec/mecmcp --tag v0.43.1 mecmcp-auth mecmcp-transport
 ```
 
 The [crate map](docs/CRATE-MAP.md) says what each of the eighteen crates does. To install the command-line tools:
 
 ```bash
-cargo install --locked --git https://github.com/mechubsec/mecmcp --tag v0.43.0 mecmcp-approve mecmcp-audit
-cargo install --locked --git https://github.com/mechubsec/mecmcp --tag v0.43.0 --features cli mecmcp-redact
+cargo install --locked --git https://github.com/mechubsec/mecmcp --tag v0.43.1 mecmcp-approve mecmcp-audit
+cargo install --locked --git https://github.com/mechubsec/mecmcp --tag v0.43.1 --features cli mecmcp-redact
 ```
 
 ### With an AI agent
@@ -43,7 +43,7 @@ Add the mecmcp crates from https://github.com/mechubsec/mecmcp to my Rust MCP se
 They need Rust 1.89 or newer and a C compiler. Tell me before you install either one.
 Read docs/ARCHITECTURE.md and docs/CRATE-MAP.md in that repository, then tell me
 which crates my server needs and why.
-Run "cargo add --git https://github.com/mechubsec/mecmcp --tag v0.43.0" with those
+Run "cargo add --git https://github.com/mechubsec/mecmcp --tag v0.43.1" with those
 crate names, keep them all on that tag, and check the result with "cargo check".
 Ask me which devices or services the server will manage. Never ask me to paste a
 password, token or private key.
