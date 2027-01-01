@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `mecmcp-changeset`: after a restart, later evidence records of a saved change set carried an
+  empty plan digest. `ChangesetCoordinator::with_evidence` now restores each saved change set's
+  device, owner and digest into the recorder, so a server that already calls it changes no code.
+  `mecmcp-audit` adds `EvidenceRecorder::restore_proposal`, which it uses.
+
 ## [0.43.0] - 2027-01-01
 
 ### Changed

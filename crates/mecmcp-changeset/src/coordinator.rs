@@ -321,9 +321,26 @@ impl ChangesetCoordinator {
     /// recorder could be told: before a crash, or by offline resolution.
     #[must_use]
     pub fn with_evidence(mut self, recorder: Arc<EvidenceRecorder>) -> Self {
+        self.restore_proposals(&recorder);
         self.write_owed_results(&recorder);
         self.evidence = Some(recorder);
         self
+    }
+
+    /// The recorder's memory of each proposal dies with the process.
+    fn restore_proposals(&mut self, evidence: &EvidenceRecorder) {
+        let mut saved: Vec<_> = self.state.get_mut().change_sets.values().collect();
+        // A full recorder evicts the first restored first: finished, then oldest.
+        saved.sort_by_key(|set| {
+            let unfinished = matches!(
+                set.state,
+                ChangeSetState::Planned | ChangeSetState::Approved | ChangeSetState::Applying
+            );
+            (unfinished, set.expires_at_unix)
+        });
+        for set in saved {
+            evidence.restore_proposal(&set.id, &set.device, &set.owner, &set.digest);
+        }
     }
 
     fn write_owed_results(&mut self, evidence: &EvidenceRecorder) {
