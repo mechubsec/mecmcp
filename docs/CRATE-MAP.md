@@ -12,7 +12,7 @@ found.
 
 | | |
 |---|---|
-| Workspace version | **0.42.1** (every number here was read at this version) |
+| Workspace version | **0.43.0** (every number here was read at this version) |
 | Crates | **18**, versioned together |
 | Code | **89,808** lines in `src/` (134,852 with separate test files) |
 | Tests | **2,616** test functions |
