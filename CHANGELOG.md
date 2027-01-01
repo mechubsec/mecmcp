@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `mecmcp-scp` now requires russh 0.67.1 or later (`>=0.67.1, <0.68`); 0.66.x is no
+  longer accepted. Consumers must move to russh 0.67. A server that also uses rustnetconf needs
+  rustnetconf 0.19.8 or later, because 0.19.7 requires russh `<0.67`.
+
 ## [0.42.1] - 2026-12-31
 
 ### Changed
