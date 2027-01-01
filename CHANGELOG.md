@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.43.0] - 2027-01-01
+
 ### Changed
 
 - **Breaking:** `mecmcp-scp` now requires russh 0.67.1 or later (`>=0.67.1, <0.68`); 0.66.x is no
