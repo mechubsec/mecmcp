@@ -36,8 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mecmcp-scp`: russh 0.67.1 is now allowed (`>=0.66.1, <0.68`) and locked here (#720). The client
   inherits its new defaults: server-opened channels are refused, a host key that changes on rekey
   is rejected, and `diffie-hellman-group15-sha512` to `group18-sha512` are no longer offered. A
-  build that stays on russh 0.66 does not get these. rustnetconf 0.19.7 still requires russh
-  `<0.67`, so a server using both builds two russh copies until rustnetconf releases an update.
+  build that stays on russh 0.66 does not get these. A server that also uses rustnetconf needs
+  rustnetconf 0.19.8 or later; 0.19.7 requires russh `<0.67` and builds a second copy.
 - **deps**: cargo-minor-patch group, 8 updates (#719): async-trait 0.1.95, rustix 1.1.7, thiserror
   2.0.27, uuid 1.30.0, tokio 1.55.1, rmcp 3.17.1, ureq 3.6.1, oauth2 5.1.0.
 
