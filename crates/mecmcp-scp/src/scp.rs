@@ -3100,12 +3100,11 @@ mod test_server {
     {
         let keypair = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)?;
 
-        let config = russh::server::Config {
-            auth_rejection_time: std::time::Duration::from_secs(0),
-            auth_rejection_time_initial: Some(std::time::Duration::from_secs(0)),
-            keys: vec![keypair],
-            ..Default::default()
-        };
+        // Assigned field by field: russh 0.67 made `server::Config` non-exhaustive.
+        let mut config = russh::server::Config::default();
+        config.auth_rejection_time = std::time::Duration::from_secs(0);
+        config.auth_rejection_time_initial = Some(std::time::Duration::from_secs(0));
+        config.keys = vec![keypair];
 
         let config = Arc::new(config);
         let mut server = TestServer {

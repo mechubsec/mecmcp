@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `mecmcp-scp`: russh 0.67.1 is now allowed (`>=0.66.1, <0.68`) and locked here (#720). The client
+  inherits its new defaults: server-opened channels are refused, a host key that changes on rekey
+  is rejected, and `diffie-hellman-group15-sha512` to `group18-sha512` are no longer offered. A
+  build that stays on russh 0.66 does not get these.
+
 ## [0.42.0] - 2026-12-26
 
 ### Security
