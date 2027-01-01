@@ -30,7 +30,7 @@ quick-xml  = "0.43"
 # Do not relax the floor — Cargo.lock is committed, but that only pins already-resolved
 # builds; anyone who runs `cargo update` picks this floor right back up, so the bound here
 # is the real protection.
-russh      = { version = ">=0.66.1, <0.67", default-features = false, features = [
+russh      = { version = ">=0.66.1, <0.68", default-features = false, features = [
     "flate2", "aws-lc-rs",
     # 0.66 feature-gates what 0.65 always built in; list the 0.66 defaults
     # (minus new key-mldsa, key-rsa) so the negotiable algorithm set is unchanged.
