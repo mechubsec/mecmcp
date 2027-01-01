@@ -731,3 +731,51 @@ async fn an_operator_waiver_records_its_time_box_and_ticket() {
         "an exception with no visible time box reads as an open-ended one"
     );
 }
+
+/// A restart is a new recorder: later records of a saved change set must still
+/// carry the plan digest it was proposed with.
+#[tokio::test]
+async fn a_restart_keeps_the_plan_digest_of_saved_change_sets() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().canonicalize().unwrap().join("state.json");
+    let load = || {
+        ChangesetCoordinator::load(
+            Some(&path),
+            OperationLimits::default(),
+            Duration::from_secs(900),
+            false,
+        )
+        .unwrap()
+    };
+    let first = load();
+    let output = first
+        .create_change_set(
+            "vsrx-ci".to_string(),
+            vec![serde_json::json!({"op": "set"})],
+            "agent:planner".to_string(),
+            fingerprint(),
+            "sig".to_string(),
+            None,
+        )
+        .await
+        .unwrap();
+    drop(first);
+
+    let recorder = Arc::new(EvidenceRecorder::new(RecorderConfig {
+        server_id: "mecmcp-test".to_string(),
+        run_id: "run-002".to_string(),
+        resume_from: None,
+        records_per_segment: 64,
+    }));
+    let _restarted = load().with_evidence(Arc::clone(&recorder));
+    let id = output.change_set_id;
+    recorder
+        .result_receipt(&id, &id, "vsrx-ci", "agent:applier", true, "")
+        .unwrap();
+
+    let closed = recorder.close_current().unwrap();
+    let EvidenceRecord::ResultReceipt(receipt) = &closed.records()[0] else {
+        panic!("expected a receipt");
+    };
+    assert_eq!(receipt.diff_hash, output.digest);
+}

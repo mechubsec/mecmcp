@@ -417,6 +417,25 @@ impl EvidenceRecorder {
         }));
     }
 
+    /// Reload what a change proposed before a restart said, so its later
+    /// records carry the same device, owner and plan digest. Appends nothing.
+    pub fn restore_proposal(
+        &self,
+        changeset_id: &str,
+        device_id: &str,
+        principal: &str,
+        diff_hash: &str,
+    ) {
+        self.remember(
+            changeset_id,
+            ChangeContext {
+                device_id: device_id.to_owned(),
+                principal: principal.to_owned(),
+                diff_hash: diff_hash.to_owned(),
+            },
+        );
+    }
+
     /// A human decided on a proposal.
     ///
     /// `decision` is recorded whether it is `"approved"` or `"rejected"`: a
